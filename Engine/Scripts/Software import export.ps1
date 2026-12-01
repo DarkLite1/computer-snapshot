@@ -583,11 +583,22 @@ else {
 
         foreach ($removal in $removals) {
             $pattern = [string]$removal.DisplayName
-            $successExitCodes = @(
-                $removal.SuccessExitCodes |
-                Where-Object { $null -ne $_ } |
-                ForEach-Object { [int]$_ }
-            )
+            # A code outside the 32-bit range fails this entry only
+            try {
+                $successExitCodes = @(
+                    $removal.SuccessExitCodes |
+                    Where-Object { $null -ne $_ } |
+                    ForEach-Object { [int]$_ }
+                )
+            }
+            catch {
+                $errors.Add(
+                    "Failed to remove application '$pattern': " +
+                    "SuccessExitCodes must be whole numbers that fit 32 " +
+                    "bits: $($_.Exception.Message)"
+                )
+                continue
+            }
 
             if (-not $successExitCodes.Count) {
                 $successExitCodes = @(0)

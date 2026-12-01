@@ -103,6 +103,28 @@ Describe 'Software import' {
             "Installed 'Software\ok.exe' with arguments '/S'"
         )
     }
+    It 'reports a SuccessExitCodes value that does not fit 32 bits and still processes the next entry' {
+        $data = [pscustomobject]@{
+            Remove = @(
+                [pscustomobject]@{
+                    DisplayName      = 'Old App'
+                    SuccessExitCodes = @(3221225477)
+                }
+                [pscustomobject]@{ DisplayName = 'Stuck App' }
+            )
+        }
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors[0] | Should -BeLike (
+            "Failed to remove application 'Old App': SuccessExitCodes must " +
+            'be whole numbers that fit 32 bits*'
+        )
+        $result[0].Errors.Count | Should -Be 2
+        $result[0].Errors[1] | Should -BeLike "*'Stuck App'*"
+    }
     It 'makes a Windows Installer uninstall silent and uses /X' {
         $data = [pscustomobject]@{
             Remove = @([pscustomobject]@{ DisplayName = 'Msi App' })

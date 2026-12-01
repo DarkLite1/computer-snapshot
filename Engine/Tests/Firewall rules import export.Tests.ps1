@@ -32,6 +32,12 @@ Describe 'Firewall rules import errors' {
         } -ParameterFilter { $Protocol -eq 'BOGUS' }
         Mock Rename-NetFirewallRule
         Mock Remove-NetFirewallRule
+        # Reading a rule back finds no filters: such a rule is replaced
+        foreach ($type in 'Address', 'Port', 'Application', 'Service',
+            'Interface', 'InterfaceType', 'Security') {
+            Mock "Get-NetFirewall${type}Filter" { }
+        }
+        Mock Write-Progress
     }
     It 'creates the bundled example rule, which leaves most settings empty' {
         $data = @(
@@ -77,7 +83,71 @@ Describe 'Firewall rules import errors' {
         Should -Invoke @invokeParams -ParameterFilter {
             $NewName -like 'Existing.backup-*'
         }
+        # The backup, and the rule made only to compare with the old one
+        Should -Invoke Remove-NetFirewallRule -Times 2 -Exactly
+    }
+    It 'leaves a rule alone that reads back the same as the existing rule' {
+        $fake = @{ Differ = $false }
+        Mock Get-NetFirewallRule {
+            [pscustomobject]@{
+                Name = $Name; InstanceID = "id-$Name"; DisplayName = 'Web'
+                Direction = 'Inbound'; Action = 'Allow'; Enabled = 'True'
+                Profile = 'Any'
+            }
+        } -ParameterFilter { $Name -like 'Web*' }
+        foreach ($type in 'Address', 'Port', 'Application', 'Service',
+            'Interface', 'InterfaceType', 'Security') {
+            Mock "Get-NetFirewall${type}Filter" {
+                foreach ($id in 'id-Web', 'id-Web.compare') {
+                    $port = if ($fake.Differ -and $id -ne 'id-Web') {
+                        '8080'
+                    }
+                    else {
+                        '80'
+                    }
+                    [pscustomobject]@{
+                        InstanceID = $id; Protocol = 'TCP'; LocalPort = $port
+                    }
+                }
+            }
+        }
+        Mock Get-NetFirewallRule {
+            $id = if ($Name -like 'Web.compare-*') { 'id-Web.compare' }
+            else { "id-$Name" }
+            [pscustomobject]@{
+                Name = $Name; InstanceID = $id; DisplayName = 'Web'
+                Direction = 'Inbound'; Action = 'Allow'; Enabled = 'True'
+                Profile = 'Any'
+            }
+        } -ParameterFilter { $Name -like 'Web*' }
+        $data = @(
+            [pscustomobject]@{
+                Name = 'Web'; DisplayName = 'Web'; Direction = 'Inbound'
+                Action = 'Allow'; Protocol = 'TCP'; LocalPort = '80'
+            }
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        $result[0].Messages | Should -Be @(
+            "Firewall rule 'Web' (Web) is already correct"
+        )
+        Should -Invoke Rename-NetFirewallRule -Times 0 -Exactly
+        # Only the rule made to compare is removed again
         Should -Invoke Remove-NetFirewallRule -Times 1 -Exactly
+
+        $fake.Differ = $true
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Messages |
+            Should -Be @("Replaced firewall rule 'Web' (Web)")
+        Should -Invoke Rename-NetFirewallRule -Times 1 -Exactly
     }
     It 'finds an existing rule whose name contains wildcard characters' {
         # Get-NetFirewallRule -Name reads [x] as a wildcard set

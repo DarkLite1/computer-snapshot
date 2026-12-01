@@ -5,9 +5,14 @@
 .DESCRIPTION
     Import creates each rule in the persistent store. An existing rule with
     the same Name is replaced, but only once the new rule has been created:
-    when creating fails, the existing rule is kept. Settings that are empty
-    or missing from the configuration use the Windows defaults. Each failed
-    rule is reported in Errors and the remaining rules are still processed.
+    when creating fails, the existing rule is kept. A rule that already is
+    what the configuration describes is left alone and reported as already
+    correct: the new rule is made under another name, read back the way an
+    export reads rules, compared with the existing one and removed again;
+    when that comparison is not possible the rule is replaced. Settings that
+    are empty or missing from the configuration use the Windows defaults.
+    Each failed rule is reported in Errors and the remaining rules are still
+    processed.
 .PARAMETER Action
     Export captures data in memory. Import applies Data to Windows.
 .PARAMETER Data
@@ -28,9 +33,31 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\Common\Section.ps1"
 
 #region Windows helpers
+Function Get-FirewallRuleByNameHC {
+    # -Name reads [ ] * ? as wildcards, so a rule named 'My [x] rule' is
+    # not found by its own name. Such a name is matched exactly instead.
+    Param (
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$PolicyStore
+    )
+    $params = @{
+        PolicyStore = $PolicyStore
+        ErrorAction = 'Ignore'
+    }
+    if ($Name -notmatch '[\[\]*?]') {
+        return @(Get-NetFirewallRule -Name $Name @params)
+    }
+    @(
+        Get-NetFirewallRule @params |
+        Where-Object { $_.Name -eq $Name }
+    )
+}
+
 Function Export-FirewallRulesHC {
     Param(
         [String]$Name = '*',
+        # The rule with exactly this Name only
+        [String]$RuleName,
         [String]$PolicyStore = 'ActiveStore',
         [Switch]$Inbound,
         [Switch]$Outbound,
@@ -94,10 +121,15 @@ Function Export-FirewallRulesHC {
             PolicyStore = $PolicyStore
         }
         $firewallRules = @(
-            Get-NetFirewallRule @params | Where-Object {
-                $_.Direction -like $Direction -and
-                $_.Enabled -like $RuleState -and
-                $_.Action -like $Action
+            if ($RuleName) {
+                Get-FirewallRuleByNameHC -Name $RuleName -PolicyStore $PolicyStore
+            }
+            else {
+                Get-NetFirewallRule @params | Where-Object {
+                    $_.Direction -like $Direction -and
+                    $_.Enabled -like $RuleState -and
+                    $_.Action -like $Action
+                }
             }
         )
         #endregion
@@ -301,26 +333,6 @@ Function Import-FirewallRulesHC {
         }
     }
 
-    Function Get-FirewallRuleByNameHC {
-        # -Name reads [ ] * ? as wildcards, so a rule named 'My [x] rule' is
-        # not found by its own name. Such a name is matched exactly instead.
-        Param (
-            [Parameter(Mandatory)][string]$Name,
-            [Parameter(Mandatory)][string]$PolicyStore
-        )
-        $params = @{
-            PolicyStore = $PolicyStore
-            ErrorAction = 'Ignore'
-        }
-        if ($Name -notmatch '[\[\]*?]') {
-            return @(Get-NetFirewallRule -Name $Name @params)
-        }
-        @(
-            Get-NetFirewallRule @params |
-            Where-Object { $_.Name -eq $Name }
-        )
-    }
-
     Function ConvertTo-BooleanHC {
         Param (
             $Value
@@ -427,6 +439,88 @@ Function Import-FirewallRulesHC {
                         Get-FirewallRuleByNameHC -Name $rule.Name `
                             -PolicyStore $PolicyStore
                     )
+
+                    #region Leave a rule alone that already is as configured
+                    # The new rule is made under another name and read back
+                    # the way an export reads rules, so both sides have the
+                    # same defaults. Any problem here means: replace it.
+                    if ($existingRule.Count -eq 1) {
+                        $sameRule = $false
+                        $compareName = '{0}.compare-{1}' -f $rule.Name, (
+                            [guid]::NewGuid().ToString('N')
+                        )
+                        $compareCreated = $false
+                        $errorCount = $errors.Count
+                        try {
+                            $compareParams = $newRuleParams.Clone()
+                            $compareParams.Name = $compareName
+                            $compareParams.PolicyStore = $PolicyStore
+                            $null = New-NetFirewallRule @compareParams
+                            $compareCreated = $true
+
+                            $oldData = @(
+                                Export-FirewallRulesHC -RuleName $rule.Name `
+                                    -PolicyStore $PolicyStore
+                            )
+                            $newData = @(
+                                Export-FirewallRulesHC -RuleName $compareName `
+                                    -PolicyStore $PolicyStore
+                            )
+                            if (
+                                $errors.Count -eq $errorCount -and
+                                $oldData.Count -eq 1 -and
+                                $newData.Count -eq 1
+                            ) {
+                                $keys = @($oldData[0].Keys) | Where-Object {
+                                    $_ -ne 'Name'
+                                }
+                                $sameRule = (
+                                    @($keys).Count -eq
+                                    (@($newData[0].Keys).Count - 1)
+                                )
+                                foreach ($key in $keys) {
+                                    if (
+                                        [string]$oldData[0][$key] -cne
+                                        [string]$newData[0][$key]
+                                    ) {
+                                        $sameRule = $false
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                        catch {
+                            Write-Verbose "Compare firewall rule: $_"
+                        }
+                        finally {
+                            # Failures while reading are not failures of
+                            # this rule
+                            while ($errors.Count -gt $errorCount) {
+                                $errors.RemoveAt($errors.Count - 1)
+                            }
+                            if ($compareCreated) {
+                                try {
+                                    Get-FirewallRuleByNameHC `
+                                        -Name $compareName `
+                                        -PolicyStore $PolicyStore |
+                                    Remove-NetFirewallRule
+                                }
+                                catch {
+                                    Write-Verbose "Remove compare rule: $_"
+                                }
+                            }
+                        }
+
+                        if ($sameRule) {
+                            $messages.Add(
+                                "Firewall rule '$($rule.DisplayName)' " +
+                                "($($rule.Name)) is already correct"
+                            )
+                            continue
+                        }
+                    }
+                    #endregion
+
                     if ($existingRule.Count) {
                         $backupName = '{0}.backup-{1}' -f $rule.Name, (
                             [guid]::NewGuid().ToString('N')

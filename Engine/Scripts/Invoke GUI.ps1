@@ -1860,6 +1860,9 @@ function New-RestoreAnswerGridHC {
     # Never show a password, nor how long it is
     $grid.Add_CellFormatting({
         param($sender, $eventArgs)
+        # The column headers are formatted too, with RowIndex -1, which
+        # PowerShell reads as the last row
+        if ($eventArgs.RowIndex -lt 0) { return }
         $state = $sender.Rows[$eventArgs.RowIndex].Tag
         if (
             $eventArgs.ColumnIndex -eq 1 -and

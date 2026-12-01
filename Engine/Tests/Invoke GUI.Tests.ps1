@@ -5,6 +5,56 @@ BeforeAll {
     . "$PSScriptRoot\..\Common\RestoreInput.ps1"
 }
 
+Describe 'Answer grid password masking' {
+    BeforeAll {
+        Add-Type -AssemblyName System.Windows.Forms
+        Add-Type -AssemblyName System.Drawing
+
+        function Invoke-CellFormattingHC {
+            param($Grid, [int]$Column, [int]$Row, $Value)
+            $style = New-Object Windows.Forms.DataGridViewCellStyle
+            $eventArgs = New-Object Windows.Forms.DataGridViewCellFormattingEventArgs @(
+                $Column, $Row, $Value, [string], $style
+            )
+            $flags = [Reflection.BindingFlags]'Instance,NonPublic'
+            $method = $Grid.GetType().GetMethod(
+                'OnCellFormatting', $flags, $null,
+                [Type[]]@([Windows.Forms.DataGridViewCellFormattingEventArgs]),
+                $null
+            )
+            $method.Invoke($Grid, [object[]]@($eventArgs.PSObject.BaseObject))
+            $eventArgs
+        }
+    }
+    BeforeEach {
+        $question = [pscustomobject]@{
+            Section       = 'User accounts'
+            Description   = 'Password'
+            Placeholder   = '{{password:Password}}'
+            Kind          = 'password'
+            Path          = 'Items.UserAccounts[0].Password'
+            OtherSections = @()
+            Rule          = [pscustomobject]@{ Values = @() }
+        }
+        $grid = New-RestoreAnswerGridHC -Questions @($question) -Software @() -Values @{
+            '{{password:Password}}' = 'Typed-secret!42'
+        }
+    }
+    AfterEach { $grid.Dispose() }
+    It 'masks the answer of a password' {
+        $row = $grid.Rows.Count - 1
+        $result = Invoke-CellFormattingHC $grid 1 $row 'Typed-secret!42'
+
+        $result.Value | Should -Be ([string]([char]0x25CF) * 8)
+    }
+    It 'does not mask the Answer column header when the last row is a password' {
+        $result = Invoke-CellFormattingHC $grid 1 -1 'Answer'
+
+        $result.Value | Should -Be 'Answer'
+        $result.FormattingApplied | Should -BeFalse
+    }
+}
+
 Describe 'Restore input form' {
     BeforeAll {
         Add-Type -AssemblyName System.Windows.Forms

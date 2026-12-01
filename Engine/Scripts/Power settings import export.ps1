@@ -130,7 +130,16 @@ if ($Action -eq 'Export') {
             Where-Object { $knownPlans[$_] -eq $active.Guid }
         $exportData.ActivePlan = if ($known) { $known } else { $active.Name }
         foreach ($timeout in $timeouts) {
-            $exportData[$timeout.Name] = Get-PowerTimeoutHC $timeout
+            # One failing query must not hide the other settings
+            try {
+                $exportData[$timeout.Name] = Get-PowerTimeoutHC $timeout
+            }
+            catch {
+                $errors.Add(
+                    "Failed to export the $($timeout.Text) timeout: " +
+                    $_.Exception.Message
+                )
+            }
         }
         $hibernate = Get-HibernateEnabledHC
         if ($null -ne $hibernate) {
@@ -148,6 +157,9 @@ else {
     Write-Verbose 'Import Power settings'
 
     #region Active plan
+    # The timeouts below change the plan that is active; when the requested
+    # plan cannot be activated they would change another one
+    $planFailed = $false
     if ($Data.ActivePlan) {
         $wanted = [string]$Data.ActivePlan
         try {
@@ -177,6 +189,7 @@ else {
             }
         }
         catch {
+            $planFailed = $true
             $errors.Add(
                 "Failed to activate power plan '$wanted': " +
                 "$($_.Exception.Message)"
@@ -187,9 +200,18 @@ else {
 
     #region Timeouts
     $timeoutChanged = $false
-    foreach ($timeout in $timeouts) {
+    $requestedTimeouts = @(
+        $timeouts | Where-Object { $null -ne $Data.($_.Name) }
+    )
+    if ($planFailed -and $requestedTimeouts.Count) {
+        $errors.Add(
+            'The timeouts were not set, because the requested power plan ' +
+            'could not be activated and they would change another plan'
+        )
+        $requestedTimeouts = @()
+    }
+    foreach ($timeout in $requestedTimeouts) {
         $wanted = $Data.($timeout.Name)
-        if ($null -eq $wanted) { continue }
         try {
             $current = Get-PowerTimeoutHC $timeout
             $changes = 0

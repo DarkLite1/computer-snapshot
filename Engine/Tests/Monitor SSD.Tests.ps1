@@ -10,7 +10,7 @@ Describe 'Monitor SSD' {
         }
         # The CDXML storage cmdlets cannot be mocked, functions take
         # precedence over them
-        function Get-PhysicalDisk {}
+        function Get-PhysicalDisk { [CmdletBinding()] param() }
         function Get-StorageReliabilityCounter {
             param([Parameter(ValueFromPipeline)]$PhysicalDisk)
         }
@@ -85,6 +85,14 @@ Describe 'Monitor SSD' {
                 $_.Exception.Message -eq 'SMTP server unavailable'
             }
         ).Count | Should -BeGreaterThan 0
+    }
+    It 'fails instead of finishing silently when the disks cannot be read' {
+        Mock Get-PhysicalDisk { Write-Error 'Storage service unavailable' }
+
+        { & $scriptPath @testParams } |
+            Should -Throw '*Storage service unavailable*'
+
+        Should -Invoke Send-MailMessage -Times 0 -Exactly
     }
     It 'requires <Name>' -ForEach @(
         @{ Name = 'SmtpServer'; Message = 'SMTP Server name is required' }

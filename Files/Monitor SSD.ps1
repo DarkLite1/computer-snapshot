@@ -242,7 +242,9 @@ $(if ($global:PSCommandPath) {
 
 Process {
     Write-Verbose 'Check the state of the physical disks'
-    $physicalDisks = Foreach ($disk in Get-PhysicalDisk) {
+    # A failing query must stop the script, so the scheduled task reports a
+    # failure instead of finishing without a check
+    $physicalDisks = Foreach ($disk in Get-PhysicalDisk -ErrorAction Stop) {
         Write-Verbose "Disk '$($disk.Model)'"
         $reliabilityCounter = $disk | Get-StorageReliabilityCounter
 

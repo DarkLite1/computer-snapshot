@@ -54,6 +54,22 @@ Describe 'Power settings' {
         $result.Data.SleepTimeoutMinutes.AC | Should -Be 0
         $result.Data.HibernateEnabled | Should -BeTrue
     }
+    It 'keeps exporting the other settings when one timeout cannot be read' {
+        Mock Invoke-PowerCfgHC { throw 'powercfg failed with exit code 1' } `
+            -ParameterFilter {
+            $Arguments[0] -eq '/query' -and $Arguments[3] -eq 'STANDBYIDLE'
+        }
+
+        $result = & $scriptPath -Action Export -RootFolder $TestDrive
+
+        $result.Errors | Should -Be @(
+            'Failed to export the sleep timeout: powercfg failed with exit code 1'
+        )
+        $result.Data.MonitorTimeoutMinutes.AC | Should -Be 10
+        @($result.Data.Keys) | Should -Not -Contain 'SleepTimeoutMinutes'
+        $result.Data.DiskTimeoutMinutes.AC | Should -Be 0
+        $result.Data.HibernateEnabled | Should -BeTrue
+    }
     It 'activates a plan by its language-independent name or its own name' {
         foreach ($plan in @('HighPerformance', 'Kiosk (no sleep)')) {
             $importParams.Data = [pscustomobject]@{ ActivePlan = $plan }
@@ -105,6 +121,26 @@ Describe 'Power settings' {
             'Changed turn off display on DC power from 5 to 15 minutes'
             'The sleep timeout is already correct'
         )
+    }
+    It 'does not change the active plan when the requested plan cannot be activated' {
+        $importParams.Data = [pscustomobject]@{
+            ActivePlan            = 'PowerSaver'
+            MonitorTimeoutMinutes = [pscustomobject]@{ AC = 30 }
+            HibernateEnabled      = $false
+        }
+
+        $result = & $scriptPath @importParams
+
+        $result.Errors.Count | Should -Be 2
+        $result.Errors[1] | Should -BeLike 'The timeouts were not set*'
+        Should -Invoke Invoke-PowerCfgHC -Times 0 -Exactly -ParameterFilter {
+            $Arguments[0] -like '/set*valueindex' -or
+            ($Arguments -join ' ') -eq '/setactive SCHEME_CURRENT'
+        }
+        # Hibernation does not depend on the plan
+        Should -Invoke Invoke-PowerCfgHC -Times 1 -Exactly -ParameterFilter {
+            ($Arguments -join ' ') -eq '/hibernate off'
+        }
     }
     It 'turns hibernation off' {
         $importParams.Data = [pscustomobject]@{ HibernateEnabled = $false }

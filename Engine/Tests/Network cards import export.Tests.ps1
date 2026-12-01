@@ -958,6 +958,41 @@ Describe 'Finding the card and IPv4 settings' {
                 '10.20.67.2 was exported')
         )
     }
+    It ('exports the address on the subnet of the default gateway, not just ' +
+        'the first one listed') {
+        Mock Get-NetIPInterface {
+            [pscustomobject]@{ Dhcp = 'Disabled' }
+        } -ParameterFilter { $InterfaceIndex -eq 7 }
+        Mock Get-NetIPAddress {
+            [pscustomobject]@{
+                IPAddress    = '172.16.0.5'
+                PrefixLength = 24
+                PrefixOrigin = 'Manual'
+            }
+            [pscustomobject]@{
+                IPAddress    = '10.20.67.3'
+                PrefixLength = 24
+                PrefixOrigin = 'Manual'
+            }
+        } -ParameterFilter { $InterfaceIndex -eq 7 }
+        Mock Get-NetRoute {
+            [pscustomobject]@{ NextHop = '10.20.67.254' }
+        } -ParameterFilter { $InterfaceIndex -eq 7 }
+
+        $result = . $scriptPath -Action Export -RootFolder $TestDrive
+
+        $static = (
+            $result.Data | Where-Object { $_.Change.NewName -eq 'Ethernet' }
+        ).Change.IPSettings
+        $static.IPAddress | Should -Be (
+            "{{ipv4:IP address of network card 'Ethernet' (was 10.20.67.3)}}"
+        )
+        $static.DefaultGateway | Should -Be '10.20.67.254'
+        $result.Messages | Should -Contain (
+            "Network card 'Ethernet' has 2 IPv4 addresses; only " +
+            '10.20.67.3 was exported'
+        )
+    }
     It 'exports no IP settings for a card with neither DHCP nor an address' {
         Mock Get-NetIPInterface {
             [pscustomobject]@{ Dhcp = 'Disabled' }

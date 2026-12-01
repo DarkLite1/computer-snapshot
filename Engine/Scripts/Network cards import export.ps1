@@ -707,8 +707,53 @@ function Set-IPv4SettingsHC {
     }
 }
 
+function ConvertTo-IPv4AddressNumberHC {
+    param([Parameter(Mandatory)][string]$Address)
+
+    $bytes = ([Net.IPAddress]::Parse($Address)).GetAddressBytes()
+    [int64]$bytes[0] * 16777216 + [int64]$bytes[1] * 65536 +
+    [int64]$bytes[2] * 256 + [int64]$bytes[3]
+}
+
+function Get-IPv4GatewayHC {
+    # The next hop of the default route, without an on-link route
+    param([Parameter(Mandatory)]$State)
+
+    @(
+        $State.Routes |
+        ForEach-Object { [string]$_.NextHop } |
+        Where-Object { $_ -and $_ -ne '0.0.0.0' }
+    )
+}
+
+function Select-PrimaryIPv4AddressHC {
+    # Get-NetIPAddress has no fixed order: the address that the default
+    # gateway can be reached from is the one worth exporting
+    param([Parameter(Mandatory)]$State)
+
+    $addresses = @($State.Addresses)
+    $gateway = @(Get-IPv4GatewayHC -State $State)
+
+    if ($gateway.Count) {
+        $gatewayNumber = ConvertTo-IPv4AddressNumberHC $gateway[0]
+        foreach ($address in $addresses) {
+            $prefix = [int]$address.PrefixLength
+            $mask = ([int64]4294967295 -shl (32 - $prefix)) -band 4294967295
+            if (
+                (($gatewayNumber -band $mask) -eq
+                ((ConvertTo-IPv4AddressNumberHC $address.IPAddress) -band $mask))
+            ) {
+                return $address
+            }
+        }
+    }
+
+    $addresses[0]
+}
+
 function Get-IPv4SettingsHC {
-    # IPSettings to export for a card, or $null without IPv4
+    # IPSettings to export for a card, or $null without IPv4 or without
+    # anything to restore
     param(
         [Parameter(Mandatory)]$Adapter,
         # Read by Get-IPv4StateHC
@@ -727,19 +772,16 @@ function Get-IPv4SettingsHC {
         $settings.Dhcp = $true
     }
     else {
+        $primary = Select-PrimaryIPv4AddressHC -State $State
         # A placeholder, so restoring on several PCs never gives them all the
         # same address; the exported address is shown when asking for it
         $cardName = [string]$Adapter.Name -replace '[{}\r\n]', ''
         $settings.IPAddress = (
             "{{ipv4:IP address of network card '$cardName' " +
-            "(was $($state.Addresses[0].IPAddress))}}"
+            "(was $($primary.IPAddress))}}"
         )
-        $settings.PrefixLength = [int]$state.Addresses[0].PrefixLength
-        $gateway = @(
-            $state.Routes |
-            ForEach-Object { [string]$_.NextHop } |
-            Where-Object { $_ -and $_ -ne '0.0.0.0' }
-        )
+        $settings.PrefixLength = [int]$primary.PrefixLength
+        $gateway = @(Get-IPv4GatewayHC -State $State)
         if ($gateway.Count) { $settings.DefaultGateway = $gateway[0] }
     }
     if ($state.DnsServers.Count) {
@@ -817,16 +859,19 @@ if ($Action -eq 'Export') {
             $change.IPSettings = $ipSettings
             if ($ipSettings.IPAddress) {
                 $addresses = @($state.Addresses)
+                $primaryAddress = (
+                    Select-PrimaryIPv4AddressHC -State $state
+                ).IPAddress
                 $messages.Add(
                     "Network card '$($adapter.Name)' has the static IPv4 " +
-                    "address $($addresses[0].IPAddress); it was exported as " +
+                    "address $primaryAddress; it was exported as " +
                     'a placeholder, so the restore asks for the address'
                 )
                 if ($addresses.Count -gt 1) {
                     $messages.Add(
                         "Network card '$($adapter.Name)' has " +
                         "$($addresses.Count) IPv4 addresses; only " +
-                        "$($addresses[0].IPAddress) was exported"
+                        "$primaryAddress was exported"
                     )
                 }
             }

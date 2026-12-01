@@ -6,7 +6,9 @@
     Import configures the time service, restarts it and synchronizes the
     time, in that order. Each step depends on the previous one, so the first
     failure stops the import and is reported in Errors. Exit codes of w32tm
-    are checked; a failing command is never reported as a success.
+    are checked; a failing command is never reported as a success. Reliable
+    true announces the computer as a time source for others (domain
+    controllers and dedicated time servers); anything else keeps it off.
 .PARAMETER Action
     Export captures data in memory. Import applies Data to Windows.
 .PARAMETER Data
@@ -68,7 +70,8 @@ Function Get-TimeServerHC {
 Function Set-SynchronizeTimeWithServerHC {
     Param (
         [Parameter(Mandatory)]
-        [String[]]$ComputerName
+        [String[]]$ComputerName,
+        [bool]$Reliable
     )
 
     $manualpeerlist = $ComputerName -join ' '
@@ -76,16 +79,22 @@ Function Set-SynchronizeTimeWithServerHC {
     # /reliable:NO: this computer only uses the time servers. YES would
     # announce it as a reliable time source for other computers, which
     # is meant for domain controllers and dedicated time servers
+    $reliableFlag = if ($Reliable) { '/reliable:YES' } else { '/reliable:NO' }
     $arguments = @(
         '/config', "/manualpeerlist:$manualpeerlist",
-        '/syncfromflags:manual', '/reliable:NO', '/update'
+        '/syncfromflags:manual', $reliableFlag, '/update'
     )
     $null = Invoke-TimeServiceHC -Arguments $arguments
 }
 
 Function Set-SynchronizeTimeWithDomainHC {
+    Param (
+        [bool]$Reliable
+    )
+
+    $reliableFlag = if ($Reliable) { '/reliable:YES' } else { '/reliable:NO' }
     $arguments = @(
-        '/config', '/syncfromflags:domhier', '/reliable:NO', '/update'
+        '/config', '/syncfromflags:domhier', $reliableFlag, '/update'
     )
     $null = Invoke-TimeServiceHC -Arguments $arguments
 }
@@ -132,10 +141,12 @@ else {
     #region Apply section
     Write-Verbose 'Import NTP time servers'
     $step = 'configure the time service'
+    # Only an explicit true announces this computer as a time source
+    $reliable = $Data.Reliable -eq $true
     try {
         if ($Data.SyncTimeWithDomain) {
             Write-Verbose 'Sync time with the domain'
-            Set-SynchronizeTimeWithDomainHC
+            Set-SynchronizeTimeWithDomainHC -Reliable $reliable
             $messages.Add(
                 'Configured the time service to synchronize with the domain'
             )
@@ -156,7 +167,8 @@ else {
                 )
             }
             Write-Verbose "Sync time with servers '$timeServerNames'"
-            Set-SynchronizeTimeWithServerHC -ComputerName $timeServerNames
+            Set-SynchronizeTimeWithServerHC -ComputerName $timeServerNames `
+                -Reliable $reliable
             $messages.Add(
                 'Configured the time service to synchronize with ' +
                 "'$($timeServerNames -join ' ')'"

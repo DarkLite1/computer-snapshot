@@ -211,6 +211,18 @@ Describe 'NTP command failures' {
         }
         Should -Invoke w32tm -Times 2 -Exactly
     }
+    It 'announces the computer as a reliable time source only when Reliable is true' {
+        foreach ($data in @($domainData, $manualData)) {
+            $data | Add-Member -NotePropertyName Reliable -NotePropertyValue $true
+            $null = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        }
+
+        Should -Invoke w32tm -Times 2 -Exactly -ParameterFilter {
+            $Arguments -contains '/config' -and
+            $Arguments -contains '/reliable:YES' -and
+            $Arguments -notcontains '/reliable:NO'
+        }
+    }
     It 'does not require ICMP reachability to configure and synchronize NTP' {
         Mock Test-Connection { $false }
 

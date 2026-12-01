@@ -301,6 +301,26 @@ Function Import-FirewallRulesHC {
         }
     }
 
+    Function Get-FirewallRuleByNameHC {
+        # -Name reads [ ] * ? as wildcards, so a rule named 'My [x] rule' is
+        # not found by its own name. Such a name is matched exactly instead.
+        Param (
+            [Parameter(Mandatory)][string]$Name,
+            [Parameter(Mandatory)][string]$PolicyStore
+        )
+        $params = @{
+            PolicyStore = $PolicyStore
+            ErrorAction = 'Ignore'
+        }
+        if ($Name -notmatch '[\[\]*?]') {
+            return @(Get-NetFirewallRule -Name $Name @params)
+        }
+        @(
+            Get-NetFirewallRule @params |
+            Where-Object { $_.Name -eq $Name }
+        )
+    }
+
     Function ConvertTo-BooleanHC {
         Param (
             $Value
@@ -402,12 +422,10 @@ Function Import-FirewallRulesHC {
                 #region Move an existing rule aside, so it can be restored
                 $backupName = $null
                 if ($rule.Name) {
-                    $params = @{
-                        Name        = $rule.Name
-                        PolicyStore = $PolicyStore
-                        ErrorAction = 'Ignore'
-                    }
-                    $existingRule = @(Get-NetFirewallRule @params)
+                    $existingRule = @(
+                        Get-FirewallRuleByNameHC -Name $rule.Name `
+                            -PolicyStore $PolicyStore
+                    )
                     if ($existingRule.Count) {
                         $backupName = '{0}.backup-{1}' -f $rule.Name, (
                             [guid]::NewGuid().ToString('N')
@@ -434,12 +452,9 @@ Function Import-FirewallRulesHC {
                             "from '$backupName'"
                         )
                         try {
-                            $params = @{
-                                Name        = $backupName
-                                PolicyStore = $PolicyStore
-                            }
-                            Get-NetFirewallRule @params |
-                                Rename-NetFirewallRule -NewName $rule.Name
+                            Get-FirewallRuleByNameHC -Name $backupName `
+                                -PolicyStore $PolicyStore |
+                            Rename-NetFirewallRule -NewName $rule.Name
                         }
                         catch {
                             throw (
@@ -455,11 +470,20 @@ Function Import-FirewallRulesHC {
 
                 if ($backupName) {
                     Write-Verbose "Remove backup rule '$backupName'"
-                    $params = @{
-                        Name        = $backupName
-                        PolicyStore = $PolicyStore
+                    try {
+                        Get-FirewallRuleByNameHC -Name $backupName `
+                            -PolicyStore $PolicyStore |
+                        Remove-NetFirewallRule
                     }
-                    Get-NetFirewallRule @params | Remove-NetFirewallRule
+                    catch {
+                        # The new rule exists: say what is left over, not
+                        # that creating the rule failed
+                        throw (
+                            "the new rule was created, but the old rule " +
+                            "could not be removed and is kept as " +
+                            "'$backupName': $($_.Exception.Message)"
+                        )
+                    }
                     $messages.Add(
                         "Replaced firewall rule '$($rule.DisplayName)' " +
                         "($($rule.Name))"

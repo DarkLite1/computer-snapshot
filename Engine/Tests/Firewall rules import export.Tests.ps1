@@ -79,6 +79,35 @@ Describe 'Firewall rules import errors' {
         }
         Should -Invoke Remove-NetFirewallRule -Times 1 -Exactly
     }
+    It 'finds an existing rule whose name contains wildcard characters' {
+        # Get-NetFirewallRule -Name reads [x] as a wildcard set
+        Mock Get-NetFirewallRule {
+            [pscustomobject]@{ Name = 'My [x] rule' }
+            [pscustomobject]@{ Name = 'My x rule' }
+        } -ParameterFilter { -not $Name }
+        Mock Get-NetFirewallRule { } -ParameterFilter { $Name }
+        $data = @(
+            [pscustomobject]@{
+                Name        = 'My [x] rule'
+                DisplayName = 'My [x] rule'
+                Direction   = 'Inbound'
+                Action      = 'Allow'
+            }
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        $result[0].Messages |
+            Should -Be @("Replaced firewall rule 'My [x] rule' (My [x] rule)")
+        Should -Invoke Rename-NetFirewallRule -Times 1 -Exactly -ParameterFilter {
+            $InputObject.Name -eq 'My [x] rule' -and
+            $NewName -like 'My [[]x] rule.backup-*'
+        }
+    }
     It 'keeps the existing rule when the new rule cannot be created' {
         $data = @(
             [pscustomobject]@{

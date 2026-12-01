@@ -160,8 +160,10 @@ function Get-NetAdapterKindHC {
         Bluetooth.
     .DESCRIPTION
         NdisPhysicalMedium says what a card is: 9 Native 802.11 and 1
-        Wireless LAN are Wi-Fi, 10 is Bluetooth. Every other physical
-        card, such as 14 (802.3) for Ethernet, is wired.
+        Wireless LAN are Wi-Fi, 10 is Bluetooth, 8 Wireless WAN and 12 WiMax
+        are mobile broadband. Every other physical card, such as 14 (802.3)
+        for Ethernet, is wired. Mobile broadband counts for the only
+        physical card, but is neither Wi-Fi nor wired.
     #>
     param([Parameter(Mandatory)]$Adapter)
     if (-not $Adapter.HardwareInterface) {
@@ -170,6 +172,9 @@ function Get-NetAdapterKindHC {
     switch ([int]$Adapter.NdisPhysicalMedium) {
         { $_ -in 1, 9 } {
             return 'WiFi'
+        }
+        { $_ -in 8, 12 } {
+            return 'Mobile'
         }
         10 {
             return

@@ -827,6 +827,43 @@ Describe 'Finding the card and IPv4 settings' {
                 "'Wired'")
         )
     }
+    It ('does not count a mobile broadband card as the wired card, only as ' +
+        'a physical card') {
+        Mock Get-NetAdapter {
+            [pscustomobject]@{
+                Name                 = 'Ethernet'
+                InterfaceDescription = 'Intel(R) Ethernet Connection'
+                InterfaceIndex       = 7
+                HardwareInterface    = $true
+                NdisPhysicalMedium   = 14
+            }
+            [pscustomobject]@{
+                Name                 = 'Cellular'
+                InterfaceDescription = 'Mobile Broadband Adapter'
+                InterfaceIndex       = 9
+                HardwareInterface    = $true
+                NdisPhysicalMedium   = 8
+            }
+        }
+        $data = @(
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{ OnlyCard = 'Wired' }
+                Change = [pscustomobject]@{ NewName = 'LAN' }
+            }
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{ OnlyCard = $true }
+                Change = [pscustomobject]@{}
+            }
+        )
+
+        $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        Should -Invoke Rename-NetAdapter -Times 1 -Exactly -ParameterFilter {
+            $InputObject.Name -eq 'Ethernet' -and $NewName -eq 'LAN'
+        }
+        $result.Errors.Count | Should -Be 1
+        $result.Errors[0] | Should -BeLike '*this computer has 2 physical*'
+    }
     It 'reports a missing Wi-Fi card' {
         Mock Get-NetAdapter {
             [pscustomobject]@{

@@ -1847,6 +1847,22 @@ Describe 'Restore wizard' {
         }
         "$root\Escape.json" | Should -Not -Exist
     }
+    It 'refuses answer file names with characters Windows does not allow' {
+        & $chooseConfiguration 'Prompted'
+        $next.PerformClick()
+
+        foreach ($name in @('a:b', 'x*y', 'Kiosk\what?')) {
+            (& $find 'NewAnswerFile').Text = $name
+            (& $find 'CreateAnswerFile').PerformClick()
+        }
+
+        Should -Invoke Show-WizardErrorHC -Times 3 -Exactly -ParameterFilter {
+            $Caption -eq 'Answer file error' -and
+            $Text -like '*Enter a file name inside the Answers folder*'
+        }
+        @(Get-ChildItem -LiteralPath "$root\Answers" -Recurse -File).Name |
+            Should -Not -Contain 'a:b.json'
+    }
     It 'reports configuration problems on Next and stays on the sections' {
         Write-TestJsonHC "$root\Configurations\Broken.json" @{
             SchemaVersion = 3

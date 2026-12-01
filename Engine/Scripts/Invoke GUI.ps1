@@ -1418,10 +1418,13 @@ function New-RestoreWizardAnswerFileHC {
         (Join-Path $state.RootFolder 'Answers')
     )
 
+    $invalidChars = [IO.Path]::GetInvalidFileNameChars()
     if (
         [string]::IsNullOrWhiteSpace($name) -or
         [IO.Path]::IsPathRooted($name) -or
-        $name.IndexOfAny([IO.Path]::GetInvalidPathChars()) -ge 0 -or
+        @($name -split '[\\/]' | Where-Object {
+                $_.IndexOfAny($invalidChars) -ge 0
+            }).Count -or
         @($name -split '[\\/]') -contains '..'
     ) {
         throw (

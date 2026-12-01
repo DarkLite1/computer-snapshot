@@ -120,6 +120,22 @@ Describe 'Software import' {
                 'complete the removal')
         )
     }
+    It 'uses /X for a Windows Installer uninstall with UninstallArguments' {
+        $data = [pscustomobject]@{
+            Remove = @(
+                [pscustomobject]@{
+                    DisplayName        = 'Msi App'
+                    UninstallArguments = '/qb REBOOT=ReallySuppress'
+                }
+            )
+        }
+
+        $null = & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        Should -Invoke Remove-ApplicationHC -Times 1 -Exactly -ParameterFilter {
+            $UninstallString -eq 'MsiExec.exe /X{AAAA} /qb REBOOT=ReallySuppress'
+        }
+    }
     It ('treats exit code 3010 as success that needs a restart and ' +
         'reports other exit codes') {
         $data = [pscustomobject]@{

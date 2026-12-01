@@ -38,6 +38,25 @@ throw 'boom'
         @'
 exit 3
 '@ | Set-Content -LiteralPath (Join-Path $customRoot 'Files\exit.ps1')
+
+        @'
+Write-Output (Get-Location).Path
+Set-Location $env:SystemRoot
+'@ | Set-Content -LiteralPath (Join-Path $customRoot 'Files\where.ps1')
+    }
+    It ('runs a script in the root folder and leaves the location of the ' +
+        'caller alone') {
+        $before = (Get-Location).Path
+        $data = @([pscustomobject]@{ Path = 'Files\where.ps1' })
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $customRoot
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        $result[0].Messages[0] | Should -Be "Files\where.ps1: $customRoot"
+        (Get-Location).Path | Should -Be $before
     }
     It ('adds output, host lines and warnings to the report and passes ' +
         'arguments') {

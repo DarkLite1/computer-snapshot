@@ -8,7 +8,9 @@
     computer.
 
     Import runs each PowerShell script in the list, relative to the USB root
-    unless it is a full path, with Arguments as named parameters. Scripts run
+    unless it is a full path, with Arguments as named parameters. A script
+    starts in the USB root folder, so its relative paths start there; a
+    Set-Location inside the script does not leak into the restore. Scripts run
     with the normal PowerShell error behavior, so an error inside a script
     does not stop that script unless the script decides so.
 
@@ -142,31 +144,38 @@ else {
             Write-Verbose "Script '$path': run"
             $global:LASTEXITCODE = 0
 
-            & {
-                # The custom script gets the normal PowerShell error behavior
-                $ErrorActionPreference = 'Continue'
+            # Like the installers: relative paths in the script start at the
+            # root folder, and a Set-Location of the script stays inside
+            Push-Location -LiteralPath $RootFolder
+            try {
+                & {
+                    # The custom script gets the normal PowerShell error
+                    # behavior
+                    $ErrorActionPreference = 'Continue'
 
-                Invoke-CustomScriptHC -Path $path -Arguments $arguments *>&1 |
-                ForEach-Object {
-                    if ($_ -is [System.Management.Automation.ErrorRecord]) {
-                        $scriptErrors.Add([string]$_)
-                    }
-                    elseif (
-                        $_ -is [System.Management.Automation.WarningRecord]
-                    ) {
-                        $messages.Add("${name}: WARNING: $_")
-                    }
-                    elseif (
-                        $_ -is [System.Management.Automation.VerboseRecord] -or
-                        $_ -is [System.Management.Automation.DebugRecord]
-                    ) {
-                        # Not added to the report
-                    }
-                    elseif ($null -ne $_ -and "$_" -ne '') {
-                        $messages.Add("${name}: $_")
+                    Invoke-CustomScriptHC -Path $path -Arguments $arguments *>&1 |
+                    ForEach-Object {
+                        if ($_ -is [System.Management.Automation.ErrorRecord]) {
+                            $scriptErrors.Add([string]$_)
+                        }
+                        elseif (
+                            $_ -is [System.Management.Automation.WarningRecord]
+                        ) {
+                            $messages.Add("${name}: WARNING: $_")
+                        }
+                        elseif (
+                            $_ -is [System.Management.Automation.VerboseRecord] -or
+                            $_ -is [System.Management.Automation.DebugRecord]
+                        ) {
+                            # Not added to the report
+                        }
+                        elseif ($null -ne $_ -and "$_" -ne '') {
+                            $messages.Add("${name}: $_")
+                        }
                     }
                 }
             }
+            finally { Pop-Location }
 
             $exitCode = [int]$global:LASTEXITCODE
             Write-Verbose "Script '$path': exit code $exitCode"

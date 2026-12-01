@@ -215,6 +215,48 @@ Describe 'One-time configuration conversion' {
         @($loaded.Items.Software.Remove.DisplayName) |
             Should -Be @('Old App', 'Other App')
     }
+    It 'puts the original back when the converted file cannot be written' {
+        $legacyRoot = Join-Path $TestDrive 'LegacyRestore'
+        $null = New-Item -Path "$legacyRoot\Software" -ItemType Directory -Force
+        '{ "SoftwarePackages": { "Remove": ["Old App"], "Install": [] } }' |
+            Set-Content -LiteralPath "$legacyRoot\Software\Software.json"
+        $oldFolder = Join-Path $TestDrive 'OldConfigurations'
+        $rootB = Join-Path $TestDrive 'RootB'
+        $lockedFolder = Join-Path $rootB 'Configurations'
+        $null = New-Item -Path $oldFolder, $lockedFolder -ItemType Directory -Force
+        $oldPath = Join-Path $oldFolder 'Restore me.json'
+        @{
+            StartScript = @{
+                SnapshotFolder = $legacyRoot
+                Snapshot       = @{ Software = $true }
+            }
+        } | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $oldPath
+        $originalHash = (Get-FileHash -LiteralPath $oldPath).Hash
+
+        # Nothing can be created in the output folder
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+        $rule = New-Object Security.AccessControl.FileSystemAccessRule (
+            $user, 'CreateFiles', 'ContainerInherit,ObjectInherit', 'None',
+            'Deny'
+        )
+        $acl = Get-Acl -LiteralPath $lockedFolder
+        $acl.AddAccessRule($rule)
+        Set-Acl -LiteralPath $lockedFolder -AclObject $acl
+        try {
+            { & $testScript -OldConfigurationFile $oldPath -RootFolder $rootB 6>$null } |
+                Should -Throw
+        }
+        finally {
+            $acl = Get-Acl -LiteralPath $lockedFolder
+            $null = $acl.RemoveAccessRule($rule)
+            Set-Acl -LiteralPath $lockedFolder -AclObject $acl
+        }
+
+        $oldPath | Should -Exist
+        (Get-FileHash -LiteralPath $oldPath).Hash | Should -Be $originalHash
+        "$oldFolder\Restore me.v1.json" | Should -Not -Exist
+        "$lockedFolder\Restore me.json" | Should -Not -Exist
+    }
     It 'only converts version 1 files' {
         $path = Join-Path $TestDrive 'Configurations\Other.json'
         '{ "SchemaVersion": 2, "Items": { "UserAccounts": [] } }' |

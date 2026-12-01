@@ -516,12 +516,33 @@ Rename-Item @params
 
 Write-Verbose "Write configuration '$outputPath'"
 
-Write-ConfigurationHC -Configuration $document -Path $outputPath
-$problems = @(
-    Test-ConfigurationHC (
-        Read-ConfigurationHC $outputPath $RootFolder
-    ) $RootFolder
-)
+try {
+    Write-ConfigurationHC -Configuration $document -Path $outputPath
+    $converted = Read-ConfigurationHC $outputPath $RootFolder
+}
+catch {
+    $failure = $_
+    # Put the original back, so a failed conversion changes nothing
+    try {
+        if (Test-Path -LiteralPath $outputPath) {
+            Remove-Item -LiteralPath $outputPath -Force -ErrorAction Stop
+        }
+        $params = @{
+            LiteralPath = $backupPath
+            NewName     = $oldFile.Name
+            ErrorAction = 'Stop'
+        }
+        Rename-Item @params
+    }
+    catch {
+        throw (
+            "$($failure.Exception.Message) The original could not be put " +
+            "back from '$backupPath': $($_.Exception.Message)"
+        )
+    }
+    throw $failure
+}
+$problems = @(Test-ConfigurationHC $converted $RootFolder)
 
 foreach ($problem in $problems) {
     Write-Warning $problem

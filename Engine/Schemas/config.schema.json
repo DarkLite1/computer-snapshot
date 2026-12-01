@@ -1344,7 +1344,7 @@
                 "description": "The card's current name, such as 'Ethernet', before any rename. Names can differ per computer."
               },
               "OnlyCard": {
-                "description": "true: the one physical network card of the computer, for computers with a single card. 'WiFi' or 'Wired': the one card of that kind, such as the Ethernet card of a laptop that also has Wi-Fi. VPN, virtual and Bluetooth adapters do not count; with no or several such cards the entry fails.",
+                "description": "true: the one physical network card of the computer, for computers with a single card. 'WiFi', 'Wired' or 'Mobile': the one card of that kind, such as the Ethernet card of a laptop that also has Wi-Fi, or the mobile broadband (SIM) card. VPN, virtual and Bluetooth adapters do not count; with no or several such cards the entry fails.",
                 "anyOf": [
                   {
                     "type": "boolean",
@@ -1353,8 +1353,8 @@
                   },
                   {
                     "type": "string",
-                    "enum": ["WiFi", "Wired"],
-                    "description": "WiFi or Wired, for the only card of that kind"
+                    "enum": ["WiFi", "Wired", "Mobile"],
+                    "description": "WiFi, Wired or Mobile, for the only card of that kind"
                   }
                 ]
               },

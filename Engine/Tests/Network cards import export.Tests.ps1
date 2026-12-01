@@ -855,8 +855,97 @@ Describe 'Finding the card and IPv4 settings' {
                 "cards ('Ethernet' (Intel(R) Ethernet Connection), 'Wi-Fi' " +
                 '(Intel(R) Wi-Fi 6 AX201)); use Description or Name instead')
             ('Failed to configure network card (the only Cable card): ' +
-                "FindBy OnlyCard 'Cable' is unknown; use true, 'WiFi' or " +
-                "'Wired'")
+                "FindBy OnlyCard 'Cable' is unknown; use true, 'WiFi', " +
+                "'Wired' or 'Mobile'")
+        )
+    }
+    It 'finds the only mobile broadband card, not the Wi-Fi or wired card' {
+        Mock Get-NetAdapter {
+            [pscustomobject]@{
+                Name                 = 'Ethernet'
+                InterfaceDescription = 'Intel(R) Ethernet Connection'
+                InterfaceIndex       = 7
+                HardwareInterface    = $true
+                NdisPhysicalMedium   = 14
+            }
+            [pscustomobject]@{
+                Name                 = 'Wi-Fi'
+                InterfaceDescription = 'Intel(R) Wi-Fi 6 AX201'
+                InterfaceIndex       = 8
+                HardwareInterface    = $true
+                NdisPhysicalMedium   = 9
+            }
+            [pscustomobject]@{
+                Name                 = 'Cellular'
+                InterfaceDescription = 'Mobile Broadband Adapter'
+                InterfaceIndex       = 9
+                HardwareInterface    = $true
+                NdisPhysicalMedium   = 8
+            }
+            [pscustomobject]@{
+                Name                 = 'WiMax'
+                InterfaceDescription = 'Virtual WiMax'
+                InterfaceIndex       = 12
+                HardwareInterface    = $false
+                NdisPhysicalMedium   = 12
+            }
+        }
+        $data = @(
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{ OnlyCard = 'Mobile' }
+                Change = [pscustomobject]@{ NewName = 'MOBILE' }
+            }
+        )
+
+        $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count | Should -Be 0 -Because ($result.Errors -join '; ')
+        Should -Invoke Rename-NetAdapter -Times 1 -Exactly -ParameterFilter {
+            $InputObject.Name -eq 'Cellular' -and $NewName -eq 'MOBILE'
+        }
+    }
+    It 'reports a missing and an ambiguous mobile broadband card' {
+        Mock Get-NetAdapter {
+            [pscustomobject]@{
+                Name                 = 'Ethernet'
+                InterfaceDescription = 'Intel(R) Ethernet Connection'
+                InterfaceIndex       = 7
+                HardwareInterface    = $true
+                NdisPhysicalMedium   = 14
+            }
+        }
+        $data = @(
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{ OnlyCard = 'Mobile' }
+                Change = [pscustomobject]@{ NewName = 'MOBILE' }
+            }
+        )
+
+        $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors | Should -Be @(
+            "Failed to configure network card 'MOBILE': FindBy OnlyCard: " +
+            'this computer has no mobile broadband network card'
+        )
+
+        Mock Get-NetAdapter {
+            foreach ($index in 1, 2) {
+                [pscustomobject]@{
+                    Name                 = "Cellular $index"
+                    InterfaceDescription = "Modem $index"
+                    InterfaceIndex       = 20 + $index
+                    HardwareInterface    = $true
+                    NdisPhysicalMedium   = 8
+                }
+            }
+        }
+
+        $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors[0] | Should -BeLike (
+            "*this computer has 2 mobile broadband network cards ('Cellular " +
+            "1' (Modem 1), 'Cellular 2' (Modem 2)); use Description or Name " +
+            'instead'
         )
     }
     It ('does not count a mobile broadband card as the wired card, only as ' +

@@ -10,10 +10,11 @@
       description comes from the driver and cannot be changed.
     - Name: the card with this current name, such as 'Ethernet'.
     - OnlyCard: true: the one physical card of the computer, for computers
-      with a single network card; 'WiFi' or 'Wired': the one card of that
-      kind, such as the Ethernet card of a laptop that also has Wi-Fi.
-      VPN, virtual and Bluetooth adapters do not count; with no or several
-      such cards the entry is reported.
+      with a single network card; 'WiFi', 'Wired' or 'Mobile': the one card
+      of that kind, such as the Ethernet card of a laptop that also has
+      Wi-Fi, or the mobile broadband (SIM) card. VPN, virtual and Bluetooth
+      adapters do not count; with no or several such cards the entry is
+      reported.
     Change renames the card (NewName), sets its DnsSuffix, DNS registration
     (RegisterInDns, UseDnsSuffixWhenRegistering), NetworkCategory,
     IPSettings, NetBios and IPv6Enabled, in that order. When a step fails,
@@ -155,9 +156,9 @@ function Find-NetAdapterHC {
 function Get-NetAdapterKindHC {
     <#
     .SYNOPSIS
-        WiFi, Wired, or nothing for a card that OnlyCard never counts: no
-        hardware (VPN and virtual adapters, such as a Hyper-V switch) or
-        Bluetooth.
+        WiFi, Wired, Mobile, or nothing for a card that OnlyCard never
+        counts: no hardware (VPN and virtual adapters, such as a Hyper-V
+        switch) or Bluetooth.
     .DESCRIPTION
         NdisPhysicalMedium says what a card is: 9 Native 802.11 and 1
         Wireless LAN are Wi-Fi, 10 is Bluetooth, 8 Wireless WAN and 12 WiMax
@@ -186,9 +187,10 @@ function Get-NetAdapterKindHC {
 }
 
 function Find-OnlyNetAdapterHC {
-    # The one physical card of the computer, or of one kind: WiFi or Wired
+    # The one physical card of the computer, or of one kind: WiFi, Wired or
+    # Mobile
     param(
-        [ValidateSet('Any', 'WiFi', 'Wired')][string]$Kind = 'Any'
+        [ValidateSet('Any', 'WiFi', 'Wired', 'Mobile')][string]$Kind = 'Any'
     )
     $cards = @(
         $netAdapters | Where-Object {
@@ -208,6 +210,9 @@ function Find-OnlyNetAdapterHC {
         }
         default {
             'physical network card'
+        'Mobile' {
+            'mobile broadband network card'
+        }
         }
     }
     if (-not $cards.Count) {
@@ -242,10 +247,10 @@ function Find-CardHC {
         else {
             [string]$FindBy.OnlyCard
         }
-        if ($kind -notin @('Any', 'WiFi', 'Wired')) {
+        if ($kind -notin @('Any', 'WiFi', 'Wired', 'Mobile')) {
             throw (
                 "FindBy OnlyCard '$kind' is unknown; use true, " +
-                "'WiFi' or 'Wired'"
+                "'WiFi', 'Wired' or 'Mobile'"
             )
         }
         return Find-OnlyNetAdapterHC -Kind $kind

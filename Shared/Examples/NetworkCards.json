@@ -28,7 +28,7 @@
     }
   },
   {
-    "Comment": "On a laptop with one Ethernet and one Wi-Fi card: the Ethernet card, whatever its name or driver. Use \"WiFi\" for the Wi-Fi card, or true on a PC with a single card. VPN, virtual and Bluetooth adapters do not count. NetBIOS and IPv6 are turned off and the card does not register itself in DNS.",
+    "Comment": "On a laptop with one Ethernet and one Wi-Fi card: the Ethernet card, whatever its name or driver. Use \"WiFi\" for the Wi-Fi card, \"Mobile\" for the mobile broadband (SIM) card, or true on a PC with a single card. VPN, virtual and Bluetooth adapters do not count. NetBIOS and IPv6 are turned off and the card does not register itself in DNS.",
     "FindBy": { "OnlyCard": "Wired" },
     "Change": {
       "NewName": "LAN",
@@ -37,6 +37,14 @@
       "UseDnsSuffixWhenRegistering": false,
       "NetBios": "Disabled",
       "IPv6Enabled": false
+    }
+  },
+  {
+    "Comment": "The mobile broadband (SIM) card of a laptop, whatever its name or driver; it only gets a clear name and does not register itself in DNS.",
+    "FindBy": { "OnlyCard": "Mobile" },
+    "Change": {
+      "NewName": "MOBILE",
+      "RegisterInDns": false
     }
   },
   {

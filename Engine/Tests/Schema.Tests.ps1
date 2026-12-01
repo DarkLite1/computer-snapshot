@@ -668,7 +668,7 @@ Describe 'Schema contract' {
             FindBy = @{ OnlyCard = $false }
             Change = @{ NewName = 'LAN' }
         } | Should -Match 'FindBy\.OnlyCard: expected True'
-        foreach ($kind in @('WiFi', 'Wired')) {
+        foreach ($kind in @('WiFi', 'Wired', 'Mobile')) {
             & $test @{
                 FindBy = @{ OnlyCard = $kind }
                 Change = @{ NewName = 'LAN' }

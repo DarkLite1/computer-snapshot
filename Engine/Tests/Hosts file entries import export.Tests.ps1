@@ -197,6 +197,25 @@ Describe 'Hosts file entries' {
         "$testHostsFile.computer-snapshot.tmp" | Should -Not -Exist
         Should -Invoke Clear-DnsClientCache -Times 0 -Exactly
     }
+    It 'changes a read-only hosts file and leaves it read-only' {
+        Set-ItemProperty -LiteralPath $testHostsFile -Name IsReadOnly -Value $true
+        $data = @(
+            [pscustomobject]@{ IPAddress = '10.20.60.47'; Hostnames = @('new1') }
+        )
+
+        try {
+            $result = & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+            $result.Errors.Count |
+                Should -Be 0 -Because ($result.Errors -join '; ')
+            @(Get-Content -LiteralPath $testHostsFile) |
+                Should -Contain "10.20.60.47`tnew1"
+            (Get-Item -LiteralPath $testHostsFile).IsReadOnly | Should -BeTrue
+        }
+        finally {
+            Set-ItemProperty -LiteralPath $testHostsFile -Name IsReadOnly -Value $false
+        }
+    }
     It 'reports a DNS cache that cannot be cleared as a message, not as a failed write' {
         Mock Clear-DnsClientCache { throw 'The DNS client is not running' }
         $data = @(

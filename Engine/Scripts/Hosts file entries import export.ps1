@@ -98,9 +98,15 @@ function Write-HostsFileHC {
 
     $temporary = "$Path.computer-snapshot.tmp"
     $encoding = New-Object System.Text.UTF8Encoding $false
+    $info = New-Object IO.FileInfo $Path
+    # File.Replace cannot replace a read-only file: lift the flag for the
+    # swap and put it back
+    $wasReadOnly = $info.Exists -and $info.IsReadOnly
 
     try {
         [IO.File]::WriteAllLines($temporary, $Lines, $encoding)
+
+        if ($wasReadOnly) { $info.IsReadOnly = $false }
 
         if ([IO.File]::Exists($Path)) {
             Write-Verbose "Replace hosts file '$Path' (backup '$Path.bak')"
@@ -115,6 +121,12 @@ function Write-HostsFileHC {
         # Only left behind when the swap failed
         if ([IO.File]::Exists($temporary)) {
             [IO.File]::Delete($temporary)
+        }
+        if ($wasReadOnly -and [IO.File]::Exists($Path)) {
+            [IO.File]::SetAttributes(
+                $Path,
+                [IO.File]::GetAttributes($Path) -bor [IO.FileAttributes]::ReadOnly
+            )
         }
     }
 }

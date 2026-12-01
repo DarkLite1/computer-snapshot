@@ -1693,6 +1693,8 @@ function Clear-RestoreAnswerGridHC {
     foreach ($row in $Grid.Rows) {
         if ($null -ne $row.Tag.Question) {
             $row.Cells[1].Value = $null
+            # The password of the answer file is kept here too
+            $row.Tag.FileValue = $null
         }
     }
 }
@@ -2266,6 +2268,12 @@ function Start-RestoreWizardJobHC {
         $state.Answers = $null
     }
     Clear-RestoreAnswerGridHC -Grid $state.AnswerGrid
+
+    # The answer file was read with its passwords: forget it too, and make
+    # the next choice of a configuration start from scratch
+    $state.FileAnswers = $null
+    $state.AnswerFile = $null
+    $state.ConfigurationFile = $null
 
     $state.History.Clear()
     Show-RestoreWizardStepHC -Wizard $Wizard -Step 'Configuration'

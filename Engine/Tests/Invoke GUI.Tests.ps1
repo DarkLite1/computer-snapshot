@@ -1716,6 +1716,31 @@ Describe 'Restore wizard' {
         }
         $wizard.Tag.Answers | Should -BeNullOrEmpty
     }
+    It ('forgets the answer file and its passwords once the restore has ' +
+        'started') {
+        Mock Start-RestoreAnswerServerHC {
+            [pscustomobject]@{
+                PipeName   = 'ComputerSnapshot-test'
+                PowerShell = $null
+            }
+        }
+        & $chooseConfiguration 'Prompted'
+        $next.PerformClick()
+        & $chooseAnswerFile 'Kiosk\Brussels\Kiosk.json'
+        $rows = & $answerRows
+        $rows[1].Cells[1].Value = 'Typed-secret!42'
+        $grid = $wizard.Tag.AnswerGrid
+        $wizard.Tag.FileAnswers.Count | Should -BeGreaterThan 0
+        $next.PerformClick()
+        $next.PerformClick()
+
+        Should -Invoke Start-ConfigurationJobHC @once
+        $wizard.Tag.FileAnswers | Should -BeNullOrEmpty
+        $wizard.Tag.AnswerFile | Should -BeNullOrEmpty
+        $wizard.Tag.ConfigurationFile | Should -BeNullOrEmpty
+        @($grid.Rows | Where-Object { $null -ne $_.Tag.FileValue }) |
+            Should -BeNullOrEmpty
+    }
     It ('stops and forgets the answer server when the restore cannot start') {
         Mock Stop-RestoreAnswerServerHC
         Mock Start-ConfigurationJobHC { throw 'Could not start' }

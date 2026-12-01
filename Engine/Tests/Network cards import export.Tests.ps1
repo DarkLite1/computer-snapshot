@@ -8,6 +8,8 @@
 Describe 'Network profile restoration' {
     BeforeAll {
         $scriptPath = "$PSScriptRoot\..\Scripts\Network cards import export.ps1"
+        # The real cmdlet only accepts CIM instances, not the fake cards
+        function Rename-NetAdapter { param($InputObject, $Name, $NewName) }
     }
     BeforeEach {
         Mock Get-NetAdapter {
@@ -58,7 +60,7 @@ Describe 'Network profile restoration' {
         $result = . $scriptPath @importParams
 
         Should -Invoke Rename-NetAdapter -Times 1 -Exactly -ParameterFilter {
-            $Name -eq 'Old' -and $NewName -eq 'New'
+            $InputObject.Name -eq 'Old' -and $NewName -eq 'New'
         }
         Should -Invoke Set-NetConnectionProfile -ParameterFilter {
             $InterfaceIndex -eq 1 -and $NetworkCategory -eq 'Private'
@@ -362,7 +364,7 @@ Describe 'Network profile restoration' {
 
         $result.Errors.Count | Should -Be 0
         Should -Invoke Rename-NetAdapter -Times 1 -Exactly -ParameterFilter {
-            $Name -eq 'Ethernet' -and $NewName -eq 'LAN'
+            $InputObject.Name -eq 'Ethernet' -and $NewName -eq 'LAN'
         }
     }
     It 'refuses a partial description that matches several cards' {
@@ -458,6 +460,8 @@ Describe 'Network profile restoration' {
 Describe 'Finding the card and IPv4 settings' {
     BeforeAll {
         $scriptPath = "$PSScriptRoot\..\Scripts\Network cards import export.ps1"
+        # The real cmdlet only accepts CIM instances, not the fake cards
+        function Rename-NetAdapter { param($InputObject, $Name, $NewName) }
     }
     BeforeEach {
         Mock Get-NetAdapter {
@@ -727,7 +731,7 @@ Describe 'Finding the card and IPv4 settings' {
         $result.Errors.Count |
             Should -Be 0 -Because ($result.Errors -join '; ')
         Should -Invoke Rename-NetAdapter -Times 1 -Exactly -ParameterFilter {
-            $Name -eq 'Ethernet 3' -and $NewName -eq 'LAN'
+            $InputObject.Name -eq 'Ethernet 3' -and $NewName -eq 'LAN'
         }
 
         $cards[1].HardwareInterface = $true
@@ -808,10 +812,10 @@ Describe 'Finding the card and IPv4 settings' {
         $result = . $scriptPath @importParams
 
         Should -Invoke Rename-NetAdapter -Times 1 -Exactly -ParameterFilter {
-            $Name -eq 'Ethernet' -and $NewName -eq 'LAN'
+            $InputObject.Name -eq 'Ethernet' -and $NewName -eq 'LAN'
         }
         Should -Invoke Rename-NetAdapter -Times 1 -Exactly -ParameterFilter {
-            $Name -eq 'Wi-Fi' -and $NewName -eq 'WLAN'
+            $InputObject.Name -eq 'Wi-Fi' -and $NewName -eq 'WLAN'
         }
         $result.Errors | Should -Be @(
             ('Failed to configure network card (the only physical card): ' +
@@ -874,7 +878,30 @@ Describe 'Finding the card and IPv4 settings' {
         $null = . $scriptPath @importParams
 
         Should -Invoke Rename-NetAdapter -Times 1 -Exactly -ParameterFilter {
-            $Name -eq 'Ethernet' -and $NewName -eq 'LAN'
+            $InputObject.Name -eq 'Ethernet' -and $NewName -eq 'LAN'
+        }
+    }
+    It 'renames a card whose name contains wildcard characters as that card' {
+        Mock Get-NetAdapter {
+            [pscustomobject]@{
+                Name                 = 'LAN [1]'
+                InterfaceDescription = 'Intel(R) Ethernet'
+                InterfaceIndex       = 7
+                InterfaceGuid        = '{GUID-7}'
+            }
+        }
+        $data = @(
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{ Name = 'LAN [1]' }
+                Change = [pscustomobject]@{ NewName = 'LAN' }
+            }
+        )
+
+        $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count | Should -Be 0
+        Should -Invoke Rename-NetAdapter -Times 1 -Exactly -ParameterFilter {
+            $InputObject.InterfaceIndex -eq 7 -and -not $Name
         }
     }
     It ('exports a static card with its gateway and hand-set DNS, and a ' +
@@ -1149,6 +1176,8 @@ Describe 'DNS registration, NetBIOS and IPv6' {
 Describe 'Keeping the old IPv4 settings when a change fails' {
     BeforeAll {
         $scriptPath = "$PSScriptRoot\..\Scripts\Network cards import export.ps1"
+        # The real cmdlet only accepts CIM instances, not the fake cards
+        function Rename-NetAdapter { param($InputObject, $Name, $NewName) }
     }
     BeforeEach {
         Mock Get-NetAdapter {
@@ -1380,7 +1409,7 @@ Describe 'Keeping the old IPv4 settings when a change fails' {
             $NextHop -eq '10.20.67.254'
         }
         Should -Invoke Rename-NetAdapter -Times 1 -Exactly -ParameterFilter {
-            $Name -eq 'Wi-Fi' -and $NewName -eq 'Wireless LAN'
+            $InputObject.Name -eq 'Wi-Fi' -and $NewName -eq 'Wireless LAN'
         }
         $result.Messages | Should -Contain (
             "Renamed network card 'Wireless' from 'Wi-Fi' to 'Wireless LAN'"

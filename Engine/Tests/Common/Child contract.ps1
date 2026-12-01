@@ -137,6 +137,8 @@ Describe '<Name> data contract' -ForEach @(
                 NetworkCategory = 'Public'
             }
         }
+        # The real cmdlet only accepts CIM instances, not the fake cards
+        function Rename-NetAdapter { param($InputObject, $Name, $NewName) }
         Mock Rename-NetAdapter
         Mock Get-HostsFilePathHC { Join-Path $TestDrive 'hosts' }
         Mock Clear-DnsClientCache

@@ -881,7 +881,7 @@ else {
             #region Rename network card
             if ($change.NewName -and $adapter.Name -ne $change.NewName) {
                 Write-Verbose "Network card $($label): rename"
-                Rename-NetAdapter -Name $adapter.Name -NewName $change.NewName
+                Rename-NetAdapter -InputObject $adapter -NewName $change.NewName
                 $messages.Add(
                     'Renamed network card ' +
                     "'$($adapter.InterfaceDescription)' from " +

@@ -33,6 +33,15 @@ function Convert-CommentsHC {
     if ($Value -is [array]) {
         foreach ($entry in $Value) { Convert-CommentsHC $entry }
     }
+    elseif ($Value -is [System.Collections.IDictionary]) {
+        # The share conversion builds ordered dictionaries
+        if ($Value.Contains('?')) {
+            $comment = [string]$Value['?']
+            $Value.Remove('?')
+            $Value['Comment'] = $comment
+        }
+        foreach ($key in @($Value.Keys)) { Convert-CommentsHC $Value[$key] }
+    }
     elseif (
         $null -ne $Value -and $Value.GetType() -eq
         [System.Management.Automation.PSCustomObject]

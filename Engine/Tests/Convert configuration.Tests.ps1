@@ -117,6 +117,40 @@ Describe 'One-time configuration conversion' {
         $loaded.Items.ScheduledTasks[0].Xml.Trim() | Should -Be '<Task/>'
         "$legacyRoot\ScheduledTasks\1 - Example.xml" | Should -Exist
     }
+    It 'keeps version 1 comments on share permissions and NTFS permissions' {
+        $legacyRoot = Join-Path $TestDrive 'LegacyShareComments'
+        $null = New-Item -Path "$legacyRoot\SmbShares\NTFS" -ItemType Directory -Force
+        '[{"Name":"Example","Path":"C:\\Example","?":"Share note"}]' |
+            Set-Content "$legacyRoot\SmbShares\SmbShares.json"
+        ('[{"Name":"Example","AccountName":"Everyone",' +
+            '"AccessControlType":"Allow","AccessRight":"Read",' +
+            '"?":"Access note"}]') |
+            Set-Content "$legacyRoot\SmbShares\SmbSharesAccess.json"
+        '{"Owner":"BUILTIN\\Administrators","?":"NTFS note"}' |
+            Set-Content "$legacyRoot\SmbShares\NTFS\Example.json"
+        $oldPath = Join-Path $TestDrive 'Configurations\Share comments.json'
+        @{
+            StartScript = @{
+                SnapshotFolder = $legacyRoot
+                Snapshot       = @{ SmbShares = $true }
+            }
+        } | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $oldPath
+
+        $testParams = @{
+            OldConfigurationFile = $oldPath
+            RootFolder           = $TestDrive
+        }
+        $result = & $testScript @testParams 3>$null 6>$null
+
+        $share = (Get-Content -LiteralPath $result.Path -Raw | ConvertFrom-Json).
+        Items.SmbShares[0]
+        $share.Comment | Should -Be 'Share note'
+        $share.Access[0].Comment | Should -Be 'Access note'
+        $share.NTFS.Comment | Should -Be 'NTFS note'
+        $share.Access[0].PSObject.Properties.Name | Should -Not -Contain '?'
+        $share.NTFS.PSObject.Properties.Name | Should -Not -Contain '?'
+        $result.Problems -join '; ' | Should -Not -Match 'unknown'
+    }
     It 'splits version 1 network cards into FindBy and Change' {
         $legacyRoot = Join-Path $TestDrive 'LegacyNetwork'
         $null = New-Item -ItemType Directory -Force -Path (

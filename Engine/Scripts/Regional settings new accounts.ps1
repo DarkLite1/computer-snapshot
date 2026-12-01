@@ -77,12 +77,24 @@ try {
     #endregion
 
     #region Import the files with the default user hive loaded
-    Write-Verbose "Load the default user hive in '$tempKey'"
+    # The default profile is not always on C:
+    $defaultProfile = "$env:SystemDrive\Users\Default"
+    try {
+        $profileListKey = (
+            'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
+        )
+        $registered = Get-ItemPropertyValue -LiteralPath $profileListKey `
+            -Name Default -ErrorAction Stop
+        if ($registered) { $defaultProfile = $registered }
+    }
+    catch {
+        Write-Verbose "Default profile not found in the registry: $_"
+    }
+    $defaultHive = [IO.Path]::Combine($defaultProfile, 'NTUSER.DAT')
+    Write-Verbose "Load the default user hive '$defaultHive' in '$tempKey'"
     $params = @{
         FilePath     = 'reg.exe'
-        ArgumentList = (
-            "load `"$tempKey`" `"C:\Users\Default\NTUSER.DAT`""
-        )
+        ArgumentList = "load `"$tempKey`" `"$defaultHive`""
         Wait         = $true
         PassThru     = $true
         ErrorAction  = 'Stop'

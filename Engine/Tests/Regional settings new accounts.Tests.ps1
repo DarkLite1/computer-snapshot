@@ -69,6 +69,28 @@ Describe 'Regional settings resource cleanup' {
         $mountCommands[1] | Should -BeExactly ('unload "' + $Matches[1] + '"')
         @(Get-ChildItem -LiteralPath $tempRoot -Force).Count | Should -Be 0
     }
+    It 'loads the default profile that Windows registers, not a fixed path' {
+        Mock Get-ItemPropertyValue { 'D:\Profiles\Default' } -ParameterFilter {
+            $Name -eq 'Default'
+        }
+
+        $null = & $scriptPath
+
+        $mountCommands[0] | Should -BeLike (
+            'load "HKEY_USERS\ComputerSnapshot_*" ' +
+            '"D:\Profiles\Default\NTUSER.DAT"'
+        )
+    }
+    It 'falls back to the Users folder of the system drive' {
+        Mock Get-ItemPropertyValue { throw 'No such value' } -ParameterFilter {
+            $Name -eq 'Default'
+        }
+
+        $null = & $scriptPath
+
+        $mountCommands[0] |
+            Should -BeLike "*`"$env:SystemDrive\Users\Default\NTUSER.DAT`""
+    }
     It 'uses a distinct hive mount for each invocation' {
         $null = & $scriptPath
         $null = & $scriptPath

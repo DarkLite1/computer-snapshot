@@ -365,6 +365,49 @@ Describe 'Single-file wizard commands' {
             $ArgumentList -contains '-NonInteractive' -and -not $Verb
         }
     }
+    It ('quotes typographic single quotes in paths, so the command parses ' +
+        'and keeps the paths') {
+        $curly = [string][char]0x2019
+        $file = Join-Path $TestDrive "O${curly}Brien.json"
+        '{"SchemaVersion":3,"Items":{"UserAccounts":[]}}' |
+            Set-Content -LiteralPath $file
+        $answerFile = Join-Path $TestDrive "O${curly}Brien answers.json"
+        '{"Answers":{}}' | Set-Content -LiteralPath $answerFile
+        $params = @{
+            Action            = 'RestoreSnapshot'
+            RootFolder        = $TestDrive
+            ConfigurationFile = $file
+            AnswerFile        = $answerFile
+        }
+        $launched = [System.Collections.Generic.List[string]]::new()
+        Mock Start-Process {
+            $launched.Add([Text.Encoding]::Unicode.GetString(
+                    [Convert]::FromBase64String($ArgumentList[-1])
+                ))
+        }
+        Start-ConfigurationJobHC @params
+
+        $launched.Count | Should -Be 1
+        $errors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseInput(
+            $launched[0], [ref]$null, [ref]$errors
+        )
+        $errors.Count | Should -Be 0 -Because ($errors.Message -join '; ')
+        $values = @{}
+        $elements = $ast.EndBlock.Statements[0].PipelineElements[0].CommandElements
+        for ($index = 0; $index -lt $elements.Count - 1; $index++) {
+            if (
+                $elements[$index] -is
+                [Management.Automation.Language.CommandParameterAst]
+            ) {
+                $values[$elements[$index].ParameterName] = (
+                    $elements[$index + 1].Value
+                )
+            }
+        }
+        $values['ConfigurationFile'] | Should -BeExactly $file
+        $values['AnswerFile'] | Should -BeExactly $answerFile
+    }
     It ('refuses a missing answer file or an unattended UAC requirement ' +
         'before launching') {
         $file = Join-Path $TestDrive 'elevated-answer-configuration.json'

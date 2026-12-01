@@ -110,6 +110,14 @@ function Start-ElevatedProcessHC {
     }
 }
 
+function ConvertTo-QuotedLiteralHC {
+    # A single-quoted PowerShell string; the typographic single quotes count
+    # as quotes too and are doubled like the straight one
+    param([string]$Value)
+
+    "'" + ($Value -replace "(['\u2018-\u201B])", '$1$1') + "'"
+}
+
 function Restart-WizardElevatedHC {
     param([string]$RootFolder, [string]$WizardScript)
 
@@ -117,8 +125,9 @@ function Restart-WizardElevatedHC {
     # would point there
     $RootFolder = $ExecutionContext.SessionState.Path.
         GetUnresolvedProviderPathFromPSPath($RootFolder)
-    $command = "& '{0}' -RootFolder '{1}'" -f
-        $WizardScript.Replace("'", "''"), $RootFolder.Replace("'", "''")
+    $command = "& {0} -RootFolder {1}" -f
+        (ConvertTo-QuotedLiteralHC $WizardScript),
+        (ConvertTo-QuotedLiteralHC $RootFolder)
     $parameters = @{
         FilePath         = (
             "$env:WINDIR\System32\WindowsPowerShell" + '\v1.0\powershell.exe'
@@ -3043,19 +3052,19 @@ function Start-ConfigurationJobHC {
         Write-Verbose "Export items '$($Items -join ', ')' to '$fileName'"
         $script = Join-Path $RootFolder 'Engine\Scripts\Invoke scripts.ps1'
         $itemArguments = (
-            $Items | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }
+            $Items | ForEach-Object { ConvertTo-QuotedLiteralHC $_ }
         ) -join ','
         $format = (
-            "& '{0}' -Action CreateSnapshot -ConfigurationFile '{1}'" +
+            "& {0} -Action CreateSnapshot -ConfigurationFile {1}" +
             " -Items @({2}) -OpenReportInBrowser `${3}"
         )
-        $command = $format -f $script.Replace("'", "''"),
-            $ConfigurationFile.Replace("'", "''"), $itemArguments,
+        $command = $format -f (ConvertTo-QuotedLiteralHC $script),
+            (ConvertTo-QuotedLiteralHC $ConfigurationFile), $itemArguments,
             $OpenReportInBrowser.ToString().ToLowerInvariant()
         if ($TaskFolders.Count -and 'ScheduledTasks' -in $Items) {
             $folderArguments = (
                 $TaskFolders |
-                ForEach-Object { "'" + $_.Replace("'", "''") + "'" }
+                ForEach-Object { ConvertTo-QuotedLiteralHC $_ }
             ) -join ','
             $command += ' -ExportOptions @{ ScheduledTasks = @{ TaskPath = @(' +
                 $folderArguments + ') } }'
@@ -3073,12 +3082,13 @@ function Start-ConfigurationJobHC {
         $script = Join-Path $RootFolder (
             'Engine\Scripts\Invoke configuration.ps1'
         )
-        $command = "& '{0}' -ConfigurationFile '{1}' -SkipConfirmation" -f
-            $script.Replace("'", "''"), $ConfigurationFile.Replace("'", "''")
+        $command = "& {0} -ConfigurationFile {1} -SkipConfirmation" -f
+            (ConvertTo-QuotedLiteralHC $script),
+            (ConvertTo-QuotedLiteralHC $ConfigurationFile)
         if ($PSBoundParameters.ContainsKey('Items')) {
             if (-not $Items.Count) { throw 'Select at least one item.' }
             $itemArguments = (
-                $Items | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }
+                $Items | ForEach-Object { ConvertTo-QuotedLiteralHC $_ }
             ) -join ','
             $command += " -Items @($itemArguments)"
         }
@@ -3096,10 +3106,10 @@ function Start-ConfigurationJobHC {
             if (-not (Test-Path -LiteralPath $answerPath -PathType Leaf)) {
                 throw "Answer file '$answerPath' not found."
             }
-            $command += " -AnswerFile '" + $answerPath.Replace("'", "''") + "'"
+            $command += ' -AnswerFile ' + (ConvertTo-QuotedLiteralHC $answerPath)
         }
         if (-not [string]::IsNullOrWhiteSpace($AnswerPipe)) {
-            $command += " -AnswerPipe '" + $AnswerPipe.Replace("'", "''") + "'"
+            $command += ' -AnswerPipe ' + (ConvertTo-QuotedLiteralHC $AnswerPipe)
         }
         if ($SkipSoftwareInstall.Count) {
             $command += (

@@ -107,11 +107,23 @@ function Copy-FilledFileHC {
     }
 
     if ([IO.File]::Exists($Destination)) {
+        # WriteAllText fails over a hidden or read-only file, unlike
+        # Copy-Item -Force; the file stays hidden
         $file = Get-Item -LiteralPath $Destination -Force
-        $file.IsReadOnly = $false
+        $wasHidden = $file.Attributes -band [IO.FileAttributes]::Hidden
+        $file.Attributes = $file.Attributes -band
+        -bnot ([IO.FileAttributes]::ReadOnly -bor [IO.FileAttributes]::Hidden)
+    }
+    else {
+        $wasHidden = 0
     }
 
     [IO.File]::WriteAllText($Destination, $text, $encoding)
+
+    if ($wasHidden) {
+        $file = Get-Item -LiteralPath $Destination -Force
+        $file.Attributes = $file.Attributes -bor [IO.FileAttributes]::Hidden
+    }
     $placeholders.Count
 }
 

@@ -231,6 +231,20 @@ Describe 'Copy a file with its placeholders filled in' {
             $codePage.GetBytes("# caf$([char]0xE9)`r`n10.20.60.47")
         )
     }
+    It 'overwrites a hidden copy of a file with filled placeholders' {
+        $null = & $scriptPath -Action Import -Data @($entry) -RootFolder $root
+        (Get-Item -LiteralPath $target).Attributes = 'Hidden, ReadOnly'
+
+        $result = @(
+            & $scriptPath -Action Import -Data @($entry) -RootFolder $root
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        $attributes = (Get-Item -LiteralPath $target -Force).Attributes
+        $attributes.HasFlag([IO.FileAttributes]::Hidden) | Should -BeTrue
+        $attributes.HasFlag([IO.FileAttributes]::ReadOnly) | Should -BeFalse
+    }
     It ('overwrites a read-only copy and reports a placeholder without an ' +
         'answer') {
         $null = & $scriptPath -Action Import -Data @($entry) -RootFolder $root

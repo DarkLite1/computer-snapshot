@@ -544,6 +544,20 @@ Describe 'Answer template generation' {
         { New-RestoreAnswerFileHC @params } |
             Should -Throw '*must not replace the configuration*'
     }
+    It 'never overwrites the configuration through a path that is not normalized' {
+        $folder = Split-Path $configurationPath -Parent
+        $params = @{
+            ConfigurationFile = $configurationPath
+            AnswerFile        = (
+                Join-Path $folder "Sub\..\$(Split-Path $configurationPath -Leaf)"
+            )
+            RootFolder        = $TestDrive
+            Items             = 'UserAccounts'
+            Force             = $true
+        }
+        { New-RestoreAnswerFileHC @params } |
+            Should -Throw '*must not replace the configuration*'
+    }
     It ('fails on missing template files instead of producing an ' +
         'incomplete answer template') {
         Remove-Item -LiteralPath $sourcePath

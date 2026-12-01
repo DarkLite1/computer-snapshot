@@ -1456,7 +1456,12 @@ function New-RestoreAnswerFileHC {
 
     $configurationPath = Resolve-RootPathHC $ConfigurationFile $RootFolder
     $answerPath = Resolve-RootPathHC $AnswerFile $RootFolder
-    if ($configurationPath -eq $answerPath) {
+    # A rooted path such as 'C:\x\..\y\file.json' is returned as written
+    $sameFile = (
+        [IO.Path]::GetFullPath($configurationPath) -eq
+        [IO.Path]::GetFullPath($answerPath)
+    )
+    if ($sameFile) {
         throw 'The answer file must not replace the configuration template.'
     }
     if ((Test-Path -LiteralPath $answerPath) -and -not $Force) {

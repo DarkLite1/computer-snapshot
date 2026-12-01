@@ -787,13 +787,26 @@ Describe 'Export scheduled task folders' {
     }
 }
 
+Describe 'Elevated process launch' {
+    It 'throws the Win32Exception of a failed launch, not a wrapper' {
+        $caught = $null
+        try {
+            Start-ElevatedProcessHC -FilePath 'C:\NoSuchFolder8f3a\x.exe'
+        }
+        catch { $caught = $_.Exception }
+
+        $caught | Should -BeOfType ([System.ComponentModel.Win32Exception])
+        $caught.NativeErrorCode | Should -Be 2
+    }
+}
+
 Describe 'Optional wizard elevation' {
     BeforeAll {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
     }
     BeforeEach {
-        Mock Start-Process
+        Mock Start-ElevatedProcessHC
         Mock Test-ElevatedHC { $false }
     }
     It ('requests native UAC elevation and preserves quoted script and ' +
@@ -802,12 +815,11 @@ Describe 'Optional wizard elevation' {
         $scriptPath = "$root\Engine\Scripts\Invoke GUI.ps1"
         Restart-WizardElevatedHC -RootFolder $root -WizardScript $scriptPath |
             Should -BeTrue
-        Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
+        Should -Invoke Start-ElevatedProcessHC -Times 1 -Exactly -ParameterFilter {
             $command = [Text.Encoding]::Unicode.GetString(
                 [Convert]::FromBase64String($ArgumentList[-1])
             )
-            $Verb -eq 'RunAs' -and $ArgumentList -contains '-STA' -and
-            $ErrorAction -eq 'Stop' -and
+            $ArgumentList -contains '-STA' -and
             $command -eq (
                 "& 'C:\Snapshot user''s files\Engine\Scripts\Invoke GUI.ps1' " +
                 "-RootFolder 'C:\Snapshot user''s files'"
@@ -815,14 +827,14 @@ Describe 'Optional wizard elevation' {
         }
     }
     It 'returns without restarting when UAC is cancelled' {
-        Mock Start-Process {
+        Mock Start-ElevatedProcessHC {
             throw (New-Object System.ComponentModel.Win32Exception 1223)
         }
         $params = @{ RootFolder = $TestDrive; WizardScript = 'C:\Wizard.ps1' }
         Restart-WizardElevatedHC @params | Should -BeFalse
     }
     It 'propagates launch errors other than cancellation' {
-        Mock Start-Process {
+        Mock Start-ElevatedProcessHC {
             throw (New-Object System.ComponentModel.Win32Exception 2)
         }
         $params = @{ RootFolder = $TestDrive; WizardScript = 'C:\Wizard.ps1' }
@@ -851,7 +863,7 @@ Describe 'Optional wizard elevation' {
         Mock Test-ElevatedHC { $true }
         $params = @{ RootFolder = $TestDrive; WizardScript = 'C:\Wizard.ps1' }
         New-WizardElevationPanelHC @params | Should -BeNullOrEmpty
-        Should -Invoke Start-Process -Times 0 -Exactly
+        Should -Invoke Start-ElevatedProcessHC -Times 0 -Exactly
     }
     It ('keeps the original wizard open after cancellation and closes it ' +
         'after a successful launch') {
@@ -866,18 +878,18 @@ Describe 'Optional wizard elevation' {
             $window.Show()
             $button = $window.Controls.Find('RestartAsAdministrator', $true)[0]
             $button.Visible | Should -BeTrue
-            Should -Invoke Start-Process -Times 0 -Exactly
+            Should -Invoke Start-ElevatedProcessHC -Times 0 -Exactly
 
-            Mock Start-Process {
+            Mock Start-ElevatedProcessHC {
                 throw (New-Object System.ComponentModel.Win32Exception 1223)
             }
             $button.PerformClick()
             $window.Visible | Should -BeTrue
 
-            Mock Start-Process {}
+            Mock Start-ElevatedProcessHC {}
             $button.PerformClick()
             $window.Visible | Should -BeFalse
-            Should -Invoke Start-Process -Times 2 -Exactly
+            Should -Invoke Start-ElevatedProcessHC -Times 2 -Exactly
         }
         finally { $window.Dispose() }
     }

@@ -82,6 +82,34 @@ function Show-WizardConsoleHC {
     Write-Host @footerParams
 }
 
+function Start-ElevatedProcessHC {
+    # Start-Process hides the Win32Exception, whose NativeErrorCode tells a
+    # cancelled UAC prompt (1223) from a real failure
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [string[]]$ArgumentList,
+        [string]$WorkingDirectory
+    )
+
+    $startInfo = New-Object Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $FilePath
+    $startInfo.Arguments = (
+        $ArgumentList | ForEach-Object {
+            if ($_ -match '\s') { '"' + $_ + '"' } else { $_ }
+        }
+    ) -join ' '
+    $startInfo.Verb = 'RunAs'
+    $startInfo.UseShellExecute = $true
+    if ($WorkingDirectory) { $startInfo.WorkingDirectory = $WorkingDirectory }
+
+    try { $null = [Diagnostics.Process]::Start($startInfo) }
+    catch {
+        $inner = $_.Exception.InnerException
+        if ($inner -is [System.ComponentModel.Win32Exception]) { throw $inner }
+        throw
+    }
+}
+
 function Restart-WizardElevatedHC {
     param([string]$RootFolder, [string]$WizardScript)
 
@@ -91,7 +119,6 @@ function Restart-WizardElevatedHC {
         FilePath         = (
             "$env:WINDIR\System32\WindowsPowerShell" + '\v1.0\powershell.exe'
         )
-        Verb             = 'RunAs'
         WorkingDirectory = $env:WINDIR
         ArgumentList     = @(
             '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass',
@@ -100,11 +127,10 @@ function Restart-WizardElevatedHC {
                 [Text.Encoding]::Unicode.GetBytes($command)
             )
         )
-        ErrorAction      = 'Stop'
     }
 
     Write-Verbose 'Restart the wizard as administrator'
-    try { Start-Process @parameters }
+    try { Start-ElevatedProcessHC @parameters }
     catch [System.ComponentModel.Win32Exception] {
         if ($_.Exception.NativeErrorCode -eq 1223) {
             Write-Verbose 'Administrator restart cancelled in the UAC prompt'

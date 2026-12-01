@@ -257,6 +257,42 @@ Describe 'Hosts file entries' {
         @(Get-Content -LiteralPath $testHostsFile) |
             Should -Contain "10.20.60.47`tnew1"
     }
+    It ('exports only what an import accepts: a name once, valid addresses ' +
+        'and valid host names') {
+        Add-Content -LiteralPath $testHostsFile -Value @(
+            '127.0.0.1 localhost'
+            '::1 localhost'
+            'fe80::1%12 scoped'
+            'notanaddress badline'
+            '10.0.0.7 good bad_name!'
+        )
+
+        $result = & $scriptPath -Action Export -RootFolder $TestDrive
+
+        $result.Errors.Count | Should -Be 0
+        @($result.Data.IPAddress) |
+            Should -Be @('10.0.0.5', '10.0.0.9', '127.0.0.1', '10.0.0.7')
+        ($result.Data | Where-Object IPAddress -eq '127.0.0.1').Hostnames |
+            Should -Be @('localhost')
+        ($result.Data | Where-Object IPAddress -eq '10.0.0.7').Hostnames |
+            Should -Be @('good')
+        $result.Messages | Should -Contain (
+            "Host name 'localhost' also points to ::1; only 127.0.0.1 was " +
+            'exported'
+        )
+        @($result.Messages -like '*notanaddress*').Count | Should -Be 1
+        @($result.Messages -like '*fe80::1%12*').Count | Should -Be 1
+        @($result.Messages -like "*'bad_name!'*").Count | Should -Be 1
+
+        # What was exported passes the validation of the section
+        Import-Module "$PSScriptRoot\..\Common\Configuration.psm1" -Force
+        $document = @{
+            SchemaVersion = 3
+            Items         = @{ HostsFileEntries = @($result.Data) }
+        }
+        @(Test-ConfigurationHC $document $TestDrive) |
+            Should -BeNullOrEmpty
+    }
     It 'exports every active line, one entry per address' {
         Add-Content -LiteralPath $testHostsFile -Value '10.0.0.5 another'
 

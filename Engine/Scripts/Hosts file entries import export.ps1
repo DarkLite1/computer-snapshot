@@ -16,6 +16,8 @@
     the remaining entries are still applied.
 
     Export writes every active line of the hosts file, one entry per address.
+    A name under several addresses is exported once, for the first address,
+    and lines that an import rejects are left out and reported.
 .PARAMETER Action
     Export captures data in memory. Import applies Data to Windows.
 .PARAMETER Data
@@ -204,18 +206,49 @@ if ($Action -eq 'Export') {
     #region Capture section
     Write-Verbose 'Export hosts file entries'
     $byAddress = [ordered]@{}
+    # A name can only be in one entry, like the validation of the section
+    # requires, and every entry must be one that an import accepts
+    $exportedNames = @{}
 
     foreach ($entry in @($lines | Where-Object { $_ -isnot [string] })) {
-        if (-not $byAddress.Contains($entry.IPAddress)) {
-            $byAddress[$entry.IPAddress] = (
-                [System.Collections.Generic.List[string]]::new()
+        if (-not (Test-HostsIPAddressHC $entry.IPAddress)) {
+            $messages.Add(
+                "Hosts file line for '$($entry.IPAddress)' was not " +
+                'exported: it is not an IPv4 or IPv6 address that the ' +
+                'import accepts'
             )
+            continue
         }
 
         foreach ($name in $entry.Hostnames) {
-            if ($byAddress[$entry.IPAddress] -notcontains $name) {
-                $byAddress[$entry.IPAddress].Add($name)
+            if (-not (Test-HostNameHC $name)) {
+                $messages.Add(
+                    "Host name '$name' for $($entry.IPAddress) was not " +
+                    'exported: it is not a valid host name'
+                )
+                continue
             }
+
+            if ($exportedNames.ContainsKey($name.ToLowerInvariant())) {
+                $first = $exportedNames[$name.ToLowerInvariant()]
+                if ($first -ne $entry.IPAddress) {
+                    $messages.Add(
+                        "Host name '$name' also points to " +
+                        "$($entry.IPAddress); only $first was exported"
+                    )
+                }
+                continue
+            }
+
+            $exportedNames[$name.ToLowerInvariant()] = $entry.IPAddress
+
+            if (-not $byAddress.Contains($entry.IPAddress)) {
+                $byAddress[$entry.IPAddress] = (
+                    [System.Collections.Generic.List[string]]::new()
+                )
+            }
+
+            $byAddress[$entry.IPAddress].Add($name)
         }
     }
 

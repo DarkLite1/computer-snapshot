@@ -18,6 +18,6 @@ Part of the [Computer Snapshot README](../../README.MD); the format of every set
 - Each host name is made to point to its `IPAddress` (IPv4 or IPv6). A name that already does is left alone; a name that points to another address is moved, and the report says from which address; a missing name is added on a new line.
 - `"Action": "Remove"` removes the host names, whatever address they point to. It has no `IPAddress`.
 - Comments, empty lines and all other entries in the hosts file are kept as they are. A line whose names were all moved or removed is dropped.
-- The file is only written when something changed. The previous version is kept as `hosts.bak`, and the DNS cache is cleared so the change works straight away.
+- The file is only written when something changed, in its own encoding, and a read-only file stays read-only. The previous version is kept as `hosts.bak`, and the DNS cache is cleared so the change works straight away; when that fails, the report says so and the change is still made.
 - A host name may point to one address only, across the whole section, also when it is combined from several files in `Shared\`.
-- An export writes every active line of the hosts file, one entry per address.
+- An export writes every active line of the hosts file, one entry per address. A host name that appears under two addresses, such as `localhost` for `127.0.0.1` and `::1`, is exported once, for the first address, and lines the import would reject (a scoped address such as `fe80::1%12`, or an invalid host name) are left out; the export report names each one.

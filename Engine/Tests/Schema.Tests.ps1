@@ -814,6 +814,19 @@ Describe 'Schema contract' {
         }
         @(Test-ConfigurationHC $document $TestDrive).Count | Should -Be 0
     }
+    It 'rejects an empty list where the schema needs at least one item' {
+        $document = @{
+            SchemaVersion = 3
+            Items         = @{
+                Software = @{
+                    Remove = @(@{ DisplayName = 'App'; SuccessExitCodes = @() })
+                }
+            }
+        }
+
+        @(Test-ConfigurationHC $document $TestDrive) -join ';' |
+        Should -Match 'SuccessExitCodes: needs at least 1 item'
+    }
     It 'requires schema property casing and string comments' {
         $document = @{
             SchemaVersion = 3

@@ -86,6 +86,14 @@ function Test-ShapeHC {
     }
 
     if (
+        $null -ne $Schema.minItems -and
+        $Value -is [array] -and
+        $Value.Count -lt $Schema.minItems
+    ) {
+        "${Location}: needs at least $($Schema.minItems) item(s)"
+    }
+
+    if (
         $Schema.pattern -and
         $Value -is [string] -and
         $Value -cnotmatch $Schema.pattern

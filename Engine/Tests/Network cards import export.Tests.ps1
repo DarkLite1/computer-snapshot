@@ -602,6 +602,38 @@ Describe 'Finding the card and IPv4 settings' {
         Should -Invoke New-NetIPAddress -Times 0 -Exactly
         Should -Invoke Set-DnsClientServerAddress -Times 0 -Exactly
     }
+    It 'does not reconfigure a card whose default route is on-link' {
+        $fakeIPv4.Dhcp = 'Disabled'
+        $fakeIPv4.Addresses = @(
+            [pscustomobject]@{
+                IPAddress    = '10.20.67.2'
+                PrefixLength = 24
+                PrefixOrigin = 'Manual'
+            }
+        )
+        $fakeIPv4.Routes = @([pscustomobject]@{ NextHop = '0.0.0.0' })
+        $fakeIPv4.NameServer = ''
+        $settings = [pscustomobject]@{
+            IPAddress    = '10.20.67.2'
+            PrefixLength = 24
+        }
+        $data = @(
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{ Description = 'Intel(R) Ethernet' }
+                Change = [pscustomobject]@{ IPSettings = $settings }
+            }
+        )
+
+        $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count | Should -Be 0
+        $result.Messages | Should -Be @(
+            ("Network card with description 'Intel(R) Ethernet' is " +
+                'already correct')
+        )
+        Should -Invoke Remove-NetIPAddress -Times 0 -Exactly
+        Should -Invoke New-NetIPAddress -Times 0 -Exactly
+    }
     It 'switches a static card back to DHCP and makes hand-set DNS automatic' {
         $fakeIPv4.Dhcp = 'Disabled'
         $fakeIPv4.NameServer = '10.75.38.23'

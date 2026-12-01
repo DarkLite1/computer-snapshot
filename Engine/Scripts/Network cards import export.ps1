@@ -611,9 +611,8 @@ function Set-IPv4SettingsHC {
             $address = [string]$Settings.IPAddress
             $prefix = [int]$Settings.PrefixLength
             $gateway = [string]$Settings.DefaultGateway
-            $currentGateway = @(
-                $state.Routes | ForEach-Object { $_.NextHop }
-            ) -join ','
+            # An on-link default route has no gateway to compare
+            $currentGateway = @(Get-IPv4GatewayHC -State $state) -join ','
             $isCorrect = (
                 -not $state.Dhcp -and
                 $state.Addresses.Count -eq 1 -and

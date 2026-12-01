@@ -1733,7 +1733,7 @@
           },
           "TaskPath": {
             "type": "string",
-            "description": "Task Scheduler folder, for example \\HC\\."
+            "description": "Task Scheduler folder, for example \\HC\\. A missing leading or trailing backslash is added."
           },
           "Enabled": {
             "type": "boolean",

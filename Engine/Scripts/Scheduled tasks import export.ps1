@@ -246,6 +246,29 @@ function Get-TaskXmlHC {
     # detects; other encodings with a byte order mark work as well
     Get-Content -LiteralPath $path -Raw
 }
+
+function Get-ScheduledTaskExactHC {
+    # -TaskName reads [ ] * ? as wildcards, so a task named 'Backup [v2]' is
+    # not found by its own name; such a name is matched exactly instead
+    param(
+        [Parameter(Mandatory)][string]$TaskName,
+        [Parameter(Mandatory)][string]$TaskPath
+    )
+
+    $params = @{
+        TaskPath    = $TaskPath
+        ErrorAction = 'SilentlyContinue'
+    }
+
+    if ($TaskName -notmatch '[\[\]*?]') {
+        return @(Get-ScheduledTask -TaskName $TaskName @params)
+    }
+
+    @(
+        Get-ScheduledTask @params |
+        Where-Object { $_.TaskName -eq $TaskName }
+    )
+}
 #endregion
 
 $exportData = $null
@@ -285,7 +308,13 @@ if ($Action -eq 'Export') {
                     TaskName = $task.TaskName
                     TaskPath = $task.TaskPath
                 }
-                $xml = Export-ScheduledTask @exportTaskParams
+                # -TaskName reads [ ] * ? as wildcards: use the task itself
+                $xml = if ($task.TaskName -match '[\[\]*?]') {
+                    $task | Export-ScheduledTask
+                }
+                else {
+                    Export-ScheduledTask @exportTaskParams
+                }
 
                 $exportTask = [ordered]@{
                     TaskName = $task.TaskName
@@ -335,22 +364,24 @@ else {
     #region Apply section
     Write-Verbose 'Import scheduled tasks'
     foreach ($task in @($Data | Where-Object { $null -ne $_ })) {
-        $fullName = "$($task.TaskPath)$($task.TaskName)"
+        # The folder needs its leading and trailing backslash to be found
+        $trimmedPath = ([string]$task.TaskPath).Trim('\')
+        $taskPath = if ($trimmedPath) { "\$trimmedPath\" } else { '\' }
+        $fullName = "$taskPath$($task.TaskName)"
         Write-Verbose "Task '$fullName': register"
 
         try {
             $xml = Get-TaskXmlHC -Task $task -RootFolder $RootFolder
+            $hasWildcard = $task.TaskName -match '[\[\]*?]'
 
-            $getTaskParams = @{
-                TaskName    = $task.TaskName
-                TaskPath    = $task.TaskPath
-                ErrorAction = 'SilentlyContinue'
-            }
-            $exists = [bool](Get-ScheduledTask @getTaskParams)
+            $exists = [bool](
+                Get-ScheduledTaskExactHC -TaskName $task.TaskName `
+                    -TaskPath $taskPath
+            )
 
             $registerParams = @{
                 Xml      = $xml
-                TaskPath = $task.TaskPath
+                TaskPath = $taskPath
                 TaskName = $task.TaskName
                 User     = 'NT AUTHORITY\SYSTEM'
                 Force    = $true
@@ -394,19 +425,23 @@ else {
             }
 
             Write-Verbose "Task '$fullName': exists '$exists', runs as $runAs"
-            $null = Register-ScheduledTask @registerParams
+            $registered = Register-ScheduledTask @registerParams
 
             $taskParams = @{
-                TaskPath = $task.TaskPath
+                TaskPath = $taskPath
                 TaskName = $task.TaskName
             }
+            # -TaskName reads [ ] * ? as wildcards: use the task itself
+            $useTask = $hasWildcard -and $registered -isnot [string]
             if ($task.Enabled) {
                 $state = 'enabled'
-                $null = Enable-ScheduledTask @taskParams
+                if ($useTask) { $null = $registered | Enable-ScheduledTask }
+                else { $null = Enable-ScheduledTask @taskParams }
             }
             else {
                 $state = 'disabled'
-                $null = Disable-ScheduledTask @taskParams
+                if ($useTask) { $null = $registered | Disable-ScheduledTask }
+                else { $null = Disable-ScheduledTask @taskParams }
             }
             Write-Verbose "Task '$fullName': $state"
 

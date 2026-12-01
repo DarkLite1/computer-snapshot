@@ -11,6 +11,10 @@ Describe 'Scheduled tasks import and export' {
     BeforeAll {
         $scriptPath = "$PSScriptRoot\..\Scripts\" +
             'Scheduled tasks import export.ps1'
+        # The real cmdlets only accept CIM instances, not the fake tasks
+        function Enable-ScheduledTask {
+            param([Parameter(ValueFromPipeline)]$InputObject, $TaskName, $TaskPath)
+        }
     }
     BeforeEach {
         Mock Get-ScheduledTask { }
@@ -68,6 +72,42 @@ Describe 'Scheduled tasks import and export' {
         }
         Should -Invoke @invokeParams -ParameterFilter {
             $TaskName -eq 'New'
+        }
+    }
+    It 'registers a task whose name has wildcard characters, with no trailing backslash on the folder' {
+        Mock Get-ScheduledTask {
+            [pscustomobject]@{ TaskName = 'Backup [v2]'; TaskPath = '\HC\' }
+            [pscustomobject]@{ TaskName = 'Backup v2'; TaskPath = '\HC\' }
+        } -ParameterFilter { -not $TaskName }
+        $registeredTask = [pscustomobject]@{
+            TaskName = 'Backup [v2]'
+            TaskPath = '\HC\'
+        }
+        Mock Register-ScheduledTask { $registeredTask }
+        Mock Enable-ScheduledTask
+        $data = @(
+            [pscustomobject]@{
+                TaskName = 'Backup [v2]'
+                TaskPath = '\HC'
+                Enabled  = $true
+                Xml      = '<Task/>'
+            }
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        $result[0].Messages | Should -Be @(
+            "Replaced scheduled task '\HC\Backup [v2]' (enabled, runs as SYSTEM)"
+        )
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $TaskPath -eq '\HC\'
+        }
+        Should -Invoke Enable-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $InputObject.TaskName -eq 'Backup [v2]' -and -not $TaskName
         }
     }
     It 'reports a task that cannot be exported and still exports the others' {

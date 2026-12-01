@@ -5,7 +5,8 @@
 .DESCRIPTION
     Convert a version 1 configuration, the old StartScript format with a
     snapshot folder, to version 3. The original is renamed to name.v1.json
-    and the result is written to Configurations\<name>.json.
+    and the result is written to Configurations\<name>.json. When the result
+    cannot be written, the original is put back under its own name.
 
     SmbShares become one entry per share with its own Access and NTFS,
     Software.Remove becomes a list of objects, { "DisplayName": "name" },

@@ -383,15 +383,8 @@ function Restore-IPv4StateHC {
                     Remove-NetIPAddress @params
                 }
             }
-            if ($current.Routes.Count) {
-                & $restoreStep 'the default gateway could not be removed' {
-                    $params = @{
-                        InterfaceIndex    = $index
-                        DestinationPrefix = '0.0.0.0/0'
-                        Confirm           = $false
-                    }
-                    Remove-NetRoute @params
-                }
+            & $restoreStep 'the default gateway could not be removed' {
+                Remove-IPv4DefaultRouteHC -Adapter $Adapter
             }
             & $restoreStep 'DHCP could not be enabled again' {
                 $params = @{
@@ -432,19 +425,39 @@ function Restore-IPv4StateHC {
             $State.Addresses |
             ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }
         )
-        $currentAddresses = @(
-            $current.Addresses |
-            ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }
-        )
         $oldGateways = @(
             $State.Routes |
             ForEach-Object { [string]$_.NextHop } |
             Where-Object { $_ -and $_ -ne '0.0.0.0' }
         )
-        $currentGateways = @(
+        # Removing an address can remove the default route with it: read the
+        # card again after each kind of removal. A failed read keeps the
+        # previous lists.
+        $now = @{}
+        $readLists = {
+            try { $fresh = & $getCurrent }
+            catch {
+                $failures.Add(
+                    'the current settings could not be read: ' +
+                    "$($_.Exception.Message)"
+                )
+                return
+            }
+            $now.Addresses = @(
+                $fresh.Addresses |
+                ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }
+            )
+            $now.Gateways = @(
+                $fresh.Routes | ForEach-Object { [string]$_.NextHop }
+            )
+        }
+        $now.Addresses = @(
+            $current.Addresses |
+            ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }
+        )
+        $now.Gateways = @(
             $current.Routes | ForEach-Object { [string]$_.NextHop }
         )
-
         foreach ($address in @($current.Addresses)) {
             if ($oldAddresses -notcontains
                 "$($address.IPAddress)/$($address.PrefixLength)"
@@ -460,8 +473,9 @@ function Restore-IPv4StateHC {
                 }
             }
         }
+        & $readLists
 
-        foreach ($gateway in $currentGateways) {
+        foreach ($gateway in @($now.Gateways)) {
             if ($gateway -and $oldGateways -notcontains $gateway) {
                 $step = "the default gateway $gateway could not be removed"
                 & $restoreStep $step {
@@ -475,6 +489,9 @@ function Restore-IPv4StateHC {
                 }
             }
         }
+        & $readLists
+        $currentAddresses = @($now.Addresses)
+        $currentGateways = @($now.Gateways)
 
         foreach ($address in @($State.Addresses)) {
             $text = "$($address.IPAddress)/$($address.PrefixLength)"

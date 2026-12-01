@@ -1388,6 +1388,24 @@ Describe 'Keeping the old IPv4 settings when a change fails' {
         $fakeCard.Addresses.IPAddress | Should -Be @('10.20.67.5')
         $fakeCard.Gateways | Should -Be @('10.20.67.254')
     }
+    It ('adds the old gateway back when removing the new address removes ' +
+        'the shared default route') {
+        $fakeCard.DropRoutes = $true
+        $fakeCard.FailDns = $true
+        $fakeData[0].Change.IPSettings.IPAddress = '10.20.67.5'
+        $fakeDnsServers = @{
+            NotePropertyName  = 'DNSServers'
+            NotePropertyValue = @('10.99.99.99')
+        }
+        $fakeStaticSettings | Add-Member @fakeDnsServers
+
+        $result = . $scriptPath -Action Import -Data $fakeData -RootFolder $TestDrive
+
+        $result.Errors[0] |
+            Should -BeLike '*the previous IPv4 settings were restored'
+        $fakeCard.Addresses.IPAddress | Should -Be @('10.20.67.2')
+        $fakeCard.Gateways | Should -Be @('10.20.67.254')
+    }
     It 'turns DHCP on again when the new static address of a DHCP card fails' {
         $fakeCard.Dhcp = 'Enabled'
         $fakeCard.Addresses = @(

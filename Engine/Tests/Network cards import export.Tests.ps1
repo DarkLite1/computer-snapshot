@@ -926,6 +926,37 @@ Describe 'Finding the card and IPv4 settings' {
         )
         Should -Invoke Rename-NetAdapter -Times 0 -Exactly
     }
+    It 'finds a renamed card by its new name in a later entry' {
+        $cards = @(
+            [pscustomobject]@{
+                Name                 = 'Ethernet'
+                InterfaceDescription = 'Intel(R) Ethernet'
+                InterfaceIndex       = 7
+                InterfaceGuid        = '{GUID-7}'
+            }
+        )
+        # Like the real cmdlet, every call returns a snapshot
+        Mock Get-NetAdapter { $cards | ForEach-Object { $_.PSObject.Copy() } }
+        Mock Rename-NetAdapter { $cards[0].Name = $NewName }
+        $data = @(
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{ Name = 'Ethernet' }
+                Change = [pscustomobject]@{ NewName = 'LAN' }
+            }
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{ Name = 'LAN' }
+                Change = [pscustomobject]@{ NewName = 'Office LAN' }
+            }
+        )
+
+        $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count | Should -Be 0 -Because ($result.Errors -join '; ')
+        Should -Invoke Rename-NetAdapter -Times 1 -Exactly -ParameterFilter {
+            $NewName -eq 'Office LAN'
+        }
+        $cards[0].Name | Should -Be 'Office LAN'
+    }
     It 'renames a card found by FindBy.Name' {
         $data = @(
             [pscustomobject]@{

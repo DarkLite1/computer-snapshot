@@ -961,6 +961,11 @@ else {
                     "'$($adapter.Name)' to '$($change.NewName)'"
                 )
                 $changes++
+                # Later entries find cards by the names they have now
+                try { $netAdapters = @(Get-NetAdapter) }
+                catch {
+                    Write-Verbose "The network cards could not be read again: $_"
+                }
             }
             #endregion
 

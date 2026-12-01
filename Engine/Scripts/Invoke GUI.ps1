@@ -113,6 +113,10 @@ function Start-ElevatedProcessHC {
 function Restart-WizardElevatedHC {
     param([string]$RootFolder, [string]$WizardScript)
 
+    # The elevated copy starts in the Windows folder, so a relative root
+    # would point there
+    $RootFolder = $ExecutionContext.SessionState.Path.
+        GetUnresolvedProviderPathFromPSPath($RootFolder)
     $command = "& '{0}' -RootFolder '{1}'" -f
         $WizardScript.Replace("'", "''"), $RootFolder.Replace("'", "''")
     $parameters = @{

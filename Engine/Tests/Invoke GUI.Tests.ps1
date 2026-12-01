@@ -826,6 +826,25 @@ Describe 'Optional wizard elevation' {
             )
         }
     }
+    It 'passes a relative root folder to the elevated copy as a full path' {
+        $folder = Join-Path $TestDrive 'Relative root'
+        $null = New-Item -Path $folder -ItemType Directory
+        Push-Location $TestDrive
+        try {
+            Restart-WizardElevatedHC -RootFolder '.\Relative root' `
+                -WizardScript 'C:\Wizard.ps1' | Should -BeTrue
+        }
+        finally { Pop-Location }
+
+        Should -Invoke Start-ElevatedProcessHC -Times 1 -Exactly -ParameterFilter {
+            [Text.Encoding]::Unicode.GetString(
+                [Convert]::FromBase64String($ArgumentList[-1])
+            ) -like "* -RootFolder '*Relative root'" -and
+            [Text.Encoding]::Unicode.GetString(
+                [Convert]::FromBase64String($ArgumentList[-1])
+            ) -notlike "* -RootFolder '.\*"
+        }
+    }
     It 'returns without restarting when UAC is cancelled' {
         Mock Start-ElevatedProcessHC {
             throw (New-Object System.ComponentModel.Win32Exception 1223)

@@ -460,6 +460,33 @@ function Get-UninstallCommandHC {
     $command
 }
 
+function Get-QuotedUninstallCommandHC {
+    # Windows runs an unquoted uninstall string such as
+    # C:\Program Files\App\uninstall.exe /S by finding where the program ends;
+    # cmd.exe stops at the first space, so quote the program here
+    param([Parameter(Mandatory)][string]$Command)
+
+    $trimmed = $Command.Trim()
+    if ($trimmed.StartsWith('"')) { return $Command }
+
+    foreach (
+        $match in [regex]::Matches(
+            $trimmed, '(?i)\.(exe|cmd|bat|com|msi)(?=\s|$)'
+        )
+    ) {
+        $end = $match.Index + $match.Length
+        $program = $trimmed.Substring(0, $end)
+        if (
+            $program -match '\s' -and
+            (Test-Path -LiteralPath $program -PathType Leaf)
+        ) {
+            return '"' + $program + '"' + $trimmed.Substring($end)
+        }
+    }
+
+    $Command
+}
+
 function Remove-ApplicationHC {
     # Returns the exit code of the uninstall command and the processes it
     # started that were left running
@@ -469,6 +496,7 @@ function Remove-ApplicationHC {
         [int]$TimeoutSeconds = 900,
         [switch]$WaitForAllProcesses
     )
+    $UninstallString = Get-QuotedUninstallCommandHC -Command $UninstallString
     Write-Verbose (
         "Remove application '$ApplicationName' with '$UninstallString'"
     )

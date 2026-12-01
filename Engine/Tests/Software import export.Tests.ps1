@@ -651,6 +651,27 @@ Describe 'Waiting for installers and uninstallers' {
         ) -Action Export -RootFolder $TestDrive | Out-Null
         $cmd = "$env:SystemRoot\System32\cmd.exe"
     }
+    It 'runs an unquoted uninstall string whose path contains spaces' {
+        $folder = Join-Path $TestDrive 'Program Files\Vendor App'
+        $null = New-Item -Path $folder -ItemType Directory -Force
+        "@exit 7`r`n" |
+            Set-Content -LiteralPath "$folder\uninstall.cmd" -Encoding Ascii
+
+        $removeParams = @{
+            ApplicationName = 'Vendor App'
+            UninstallString = "$folder\uninstall.cmd /S"
+            TimeoutSeconds  = 30
+        }
+        (Remove-ApplicationHC @removeParams).ExitCode | Should -Be 7
+    }
+    It 'keeps a quoted uninstall string and one without spaces as they are' {
+        Get-QuotedUninstallCommandHC -Command '"C:\A B\u.exe" /S' |
+            Should -BeExactly '"C:\A B\u.exe" /S'
+        Get-QuotedUninstallCommandHC -Command 'C:\Tools\u.exe /S' |
+            Should -BeExactly 'C:\Tools\u.exe /S'
+        Get-QuotedUninstallCommandHC -Command 'C:\No Such Folder\u.exe /S' |
+            Should -BeExactly 'C:\No Such Folder\u.exe /S'
+    }
     It 'returns the exit code of the process' {
         $startParams = @{
             FilePath     = $cmd

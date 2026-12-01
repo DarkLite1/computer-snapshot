@@ -197,6 +197,23 @@ Describe 'Hosts file entries' {
         "$testHostsFile.computer-snapshot.tmp" | Should -Not -Exist
         Should -Invoke Clear-DnsClientCache -Times 0 -Exactly
     }
+    It 'reports a DNS cache that cannot be cleared as a message, not as a failed write' {
+        Mock Clear-DnsClientCache { throw 'The DNS client is not running' }
+        $data = @(
+            [pscustomobject]@{ IPAddress = '10.20.60.47'; Hostnames = @('new1') }
+        )
+
+        $result = & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count |
+            Should -Be 0 -Because ($result.Errors -join '; ')
+        $result.Messages | Should -Contain (
+            'The hosts file was written, but the DNS client cache could ' +
+            'not be cleared: The DNS client is not running'
+        )
+        @(Get-Content -LiteralPath $testHostsFile) |
+            Should -Contain "10.20.60.47`tnew1"
+    }
     It 'exports every active line, one entry per address' {
         Add-Content -LiteralPath $testHostsFile -Value '10.0.0.5 another'
 

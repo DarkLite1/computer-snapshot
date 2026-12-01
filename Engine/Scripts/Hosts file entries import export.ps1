@@ -336,15 +336,28 @@ else {
             )
 
             Write-HostsFileHC -Path $hostsPath -Lines $text
-
-            Write-Verbose 'Clear DNS client cache'
-            Clear-DnsClientCache
         }
         catch {
             $errors.Add(
                 "Failed to write the hosts file '$hostsPath': " +
                 "$($_.Exception.Message)"
             )
+            $changed = $false
+        }
+
+        if ($changed) {
+            try {
+                Write-Verbose 'Clear DNS client cache'
+                Clear-DnsClientCache
+            }
+            catch {
+                # The file is written; only programs with a cached answer
+                # keep the old one for a while
+                $messages.Add(
+                    'The hosts file was written, but the DNS client cache ' +
+                    "could not be cleared: $($_.Exception.Message)"
+                )
+            }
         }
     }
     else {

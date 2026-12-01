@@ -501,14 +501,19 @@ function Merge-RestoreInputRuleHC {
         Where-Object { $null -ne $_ } |
         Measure-Object -Minimum
 
-    $values = if ($First.Values -and $Second.Values) {
-        [string[]]@($First.Values | Where-Object { $_ -in $Second.Values })
+    # An empty list, from two places that allow no value in common, must
+    # stay a restriction instead of becoming 'no rule'
+    $values = $null
+    if ($null -ne $First.Values -and $null -ne $Second.Values) {
+        $values = [string[]]@(
+            $First.Values | Where-Object { $_ -in $Second.Values }
+        )
     }
-    elseif ($First.Values) {
-        $First.Values
+    elseif ($null -ne $First.Values) {
+        $values = $First.Values
     }
     else {
-        $Second.Values
+        $values = $Second.Values
     }
 
     $merged = [pscustomobject]@{
@@ -623,6 +628,10 @@ function Get-RestoreInputHintHC {
         $Rule
     )
 
+    if ($null -ne $Rule.Values -and -not @($Rule.Values).Count) {
+        return 'No value is valid for every place that uses this question.'
+    }
+
     if ($Rule.Values) {
         return 'Choose a value from the list.'
     }
@@ -664,6 +673,10 @@ function Get-RestoreInputProblemHC {
         [string]$Value,
         $Rule
     )
+
+    if ($null -ne $Rule.Values -and -not @($Rule.Values).Count) {
+        return Get-RestoreInputHintHC -Kind $Kind -Rule $Rule
+    }
 
     if ([string]::IsNullOrWhiteSpace($Value)) {
         return 'A value is required.'

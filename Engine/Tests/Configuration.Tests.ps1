@@ -409,6 +409,37 @@ Describe 'Restore input questions and their rules' {
         $rule.Maximum | Should -Be 1440
         Merge-RestoreInputRuleHC $null $second | Should -Be $second
     }
+    It 'keeps a conflict between the values of a placeholder as a restriction' {
+        $first = [pscustomobject]@{
+            Minimum = $null
+            Maximum = $null
+            Values  = @('String')
+        }
+        $second = [pscustomobject]@{
+            Minimum = $null
+            Maximum = $null
+            Values  = @('DWord')
+        }
+        $third = [pscustomobject]@{
+            Minimum = $null
+            Maximum = $null
+            Values  = @('String', 'DWord')
+        }
+
+        $rule = Merge-RestoreInputRuleHC (
+            Merge-RestoreInputRuleHC $first $second
+        ) $third
+
+        $null -ne $rule.Values | Should -BeTrue
+        @($rule.Values).Count | Should -Be 0
+        $expected = (
+            'No value is valid for every place that uses this question.'
+        )
+        Get-RestoreInputProblemHC -Kind input -Value 'String' -Rule $rule |
+            Should -BeExactly $expected
+        Get-RestoreInputProblemHC -Kind input -Value '' -Rule $rule |
+            Should -BeExactly $expected
+    }
     It ('asks each placeholder once, in the section that runs first, ' +
         'and skips the answered ones') {
         $items = [ordered]@{

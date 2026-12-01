@@ -33,8 +33,10 @@
 
     Export finds each card by its description and writes its current name
     and settings in Change, including its IPv4 settings: Dhcp true, or its
-    first static address with gateway, and DNS servers that were set by
-    hand. The static address is written as an {{ipv4:...}} placeholder that
+    static address with gateway, and DNS servers that were set by hand. With
+    several static addresses, the one on the subnet of the default gateway
+    is written. A card with neither DHCP nor an address gets no IPSettings.
+    The static address is written as an {{ipv4:...}} placeholder that
     shows the exported address, so the restore asks for it; the prefix
     length, gateway and DNS servers are written as they are.
 .PARAMETER Action
@@ -208,11 +210,11 @@ function Find-OnlyNetAdapterHC {
         'Wired' {
             'wired network card'
         }
-        default {
-            'physical network card'
         'Mobile' {
             'mobile broadband network card'
         }
+        default {
+            'physical network card'
         }
     }
     if (-not $cards.Count) {

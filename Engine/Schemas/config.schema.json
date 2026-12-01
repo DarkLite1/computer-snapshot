@@ -1087,7 +1087,7 @@
           "Action": {
             "type": "string",
             "enum": ["Set", "Remove", "AddToList", "RemoveFromList"],
-            "description": "Set (default): give the variable Value. Remove: delete it. AddToList, RemoveFromList: add or remove each of Values in a ';' list such as Path."
+            "description": "Set (default): give the variable Value. Remove: delete it. AddToList, RemoveFromList: add or remove each of Values in a ';' list such as Path. RemoveFromList keeps a list that would become empty and reports it; use Remove to delete the variable."
           },
           "Value": {
             "type": "string",

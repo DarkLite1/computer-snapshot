@@ -214,6 +214,54 @@ function Get-TaskRunAsHC {
     $result
 }
 
+function Test-TaskUnchangedHC {
+    # True only when the registered task is certainly what the configuration
+    # describes: same XML, same enabled state and the same account. Anything
+    # that cannot be compared (an exported file, an account that cannot be
+    # resolved) counts as changed, so the task is registered again.
+    param(
+        [Parameter(Mandatory)]$Existing,
+        [Parameter(Mandatory)][string]$Xml,
+        [Parameter(Mandatory)][bool]$Enabled,
+        [Parameter(Mandatory)][string]$User
+    )
+
+    try {
+        if ([bool]$Existing.Settings.Enabled -ne $Enabled) { return $false }
+
+        $normalize = {
+            param([string]$Text)
+            $Text = $Text -replace '^\s*<\?xml[^>]*\?>', ''
+            ($Text -replace '>\s+<', '><').Trim()
+        }
+
+        $current = if ($Existing.TaskName -match '[\[\]*?]') {
+            $Existing | Export-ScheduledTask
+        }
+        else {
+            Export-ScheduledTask -TaskName $Existing.TaskName `
+                -TaskPath $Existing.TaskPath
+        }
+        if (
+            (& $normalize ([string]$current)) -cne (& $normalize $Xml)
+        ) {
+            return $false
+        }
+
+        $principal = [string]$Existing.Principal.UserId
+        if (-not $principal) { return $false }
+
+        if ($User -eq 'NT AUTHORITY\SYSTEM') {
+            return $principal -in @('SYSTEM', 'NT AUTHORITY\SYSTEM', 'S-1-5-18')
+        }
+
+        (Get-AccountSidHC -Name $principal) -eq (Get-AccountSidHC -Name $User)
+    }
+    catch {
+        $false
+    }
+}
+
 function Get-TaskXmlHC {
     # The task XML, inline or from an exported Task Scheduler file
     param(
@@ -374,10 +422,11 @@ else {
             $xml = Get-TaskXmlHC -Task $task -RootFolder $RootFolder
             $hasWildcard = $task.TaskName -match '[\[\]*?]'
 
-            $exists = [bool](
+            $existingTasks = @(
                 Get-ScheduledTaskExactHC -TaskName $task.TaskName `
                     -TaskPath $taskPath
             )
+            $exists = [bool]$existingTasks.Count
 
             $registerParams = @{
                 Xml      = $xml
@@ -421,6 +470,26 @@ else {
                             "scheduled task '$fullName'"
                         )
                     }
+                }
+            }
+
+            # A password cannot be compared, so such a task is registered
+            if (
+                $existingTasks.Count -eq 1 -and -not $task.RunAsPassword
+            ) {
+                $unchangedParams = @{
+                    Existing = $existingTasks[0]
+                    Xml      = $xml
+                    Enabled  = [bool]$task.Enabled
+                    User     = $registerParams.User
+                }
+                if (Test-TaskUnchangedHC @unchangedParams) {
+                    $state = if ($task.Enabled) { 'enabled' } else { 'disabled' }
+                    $messages.Add(
+                        "Scheduled task '$fullName' is already correct " +
+                        "($state, runs as $runAs)"
+                    )
+                    continue
                 }
             }
 

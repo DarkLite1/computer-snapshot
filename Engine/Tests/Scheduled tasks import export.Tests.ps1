@@ -74,6 +74,49 @@ Describe 'Scheduled tasks import and export' {
             $TaskName -eq 'New'
         }
     }
+    It 'does not register a task again that is already as configured' {
+        $existing = [pscustomobject]@{
+            TaskName  = 'Same'
+            TaskPath  = '\HC\'
+            Settings  = [pscustomobject]@{ Enabled = $true }
+            Principal = [pscustomobject]@{ UserId = 'SYSTEM' }
+        }
+        Mock Get-ScheduledTask { $existing } -ParameterFilter {
+            $TaskName -eq 'Same'
+        }
+        # The same XML, formatted differently and with another declaration
+        Mock Export-ScheduledTask {
+            "<?xml version=`"1.0`" encoding=`"UTF-16`"?>`r`n<Task>`r`n" +
+            "  <Settings/>`r`n</Task>"
+        }
+        $data = @(
+            [pscustomobject]@{
+                TaskName = 'Same'; TaskPath = '\HC\'; Enabled = $true
+                Xml = '<Task><Settings/></Task>'
+            }
+            [pscustomobject]@{
+                TaskName = 'Same'; TaskPath = '\HC\'; Enabled = $false
+                Xml = '<Task><Settings/></Task>'
+            }
+            [pscustomobject]@{
+                TaskName = 'Same'; TaskPath = '\HC\'; Enabled = $true
+                Xml = '<Task><Settings><Other/></Settings></Task>'
+            }
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        $result[0].Messages | Should -Be @(
+            "Scheduled task '\HC\Same' is already correct (enabled, runs as SYSTEM)"
+            "Replaced scheduled task '\HC\Same' (disabled, runs as SYSTEM)"
+            "Replaced scheduled task '\HC\Same' (enabled, runs as SYSTEM)"
+        )
+        Should -Invoke Register-ScheduledTask -Times 2 -Exactly
+    }
     It 'registers a task whose name has wildcard characters, with no trailing backslash on the folder' {
         Mock Get-ScheduledTask {
             [pscustomobject]@{ TaskName = 'Backup [v2]'; TaskPath = '\HC\' }

@@ -197,6 +197,30 @@ Describe 'Hosts file entries' {
         "$testHostsFile.computer-snapshot.tmp" | Should -Not -Exist
         Should -Invoke Clear-DnsClientCache -Times 0 -Exactly
     }
+    It 'keeps the encoding of the hosts file, also in the Windows code page' {
+        $codePage = [Text.Encoding]::GetEncoding(
+            [Globalization.CultureInfo]::CurrentCulture.TextInfo.ANSICodePage
+        )
+        [IO.File]::WriteAllLines(
+            $testHostsFile,
+            [string[]]@("# caf$([char]0xE9)", '10.0.0.9 keep.contoso.com'),
+            $codePage
+        )
+        $data = @(
+            [pscustomobject]@{ IPAddress = '10.20.60.47'; Hostnames = @('new1') }
+        )
+
+        $result = & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count |
+            Should -Be 0 -Because ($result.Errors -join '; ')
+        [IO.File]::ReadAllBytes($testHostsFile) | Should -Be (
+            $codePage.GetBytes(
+                "# caf$([char]0xE9)`r`n10.0.0.9 keep.contoso.com`r`n" +
+                "10.20.60.47`tnew1`r`n"
+            )
+        )
+    }
     It 'changes a read-only hosts file and leaves it read-only' {
         Set-ItemProperty -LiteralPath $testHostsFile -Name IsReadOnly -Value $true
         $data = @(

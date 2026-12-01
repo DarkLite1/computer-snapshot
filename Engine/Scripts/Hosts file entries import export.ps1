@@ -88,16 +88,49 @@ function ConvertTo-HostsLineHC {
     $line
 }
 
+function Get-HostsFileEncodingHC {
+    # The encoding the hosts file has now, so it is written back the same
+    # way: a byte order mark decides, then valid UTF-8 without one, otherwise
+    # the Windows code page (hosts files are often ANSI)
+    param([Parameter(Mandatory)][string]$Path)
+
+    $bytes = [IO.File]::ReadAllBytes($Path)
+
+    if (
+        $bytes.Length -ge 3 -and
+        $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+    ) {
+        return New-Object System.Text.UTF8Encoding $true
+    }
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
+        return [Text.Encoding]::Unicode
+    }
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF) {
+        return [Text.Encoding]::BigEndianUnicode
+    }
+
+    try {
+        $strictUtf8 = New-Object System.Text.UTF8Encoding $false, $true
+        $null = $strictUtf8.GetString($bytes)
+        New-Object System.Text.UTF8Encoding $false
+    }
+    catch {
+        $textInfo = [Globalization.CultureInfo]::CurrentCulture.TextInfo
+        [Text.Encoding]::GetEncoding($textInfo.ANSICodePage)
+    }
+}
+
 function Write-HostsFileHC {
     # Write next to the hosts file, then swap it in and keep hosts.bak
     param(
         [Parameter(Mandatory)][string]$Path,
         [Parameter(Mandatory)]
-        [AllowEmptyCollection()][AllowEmptyString()][string[]]$Lines
+        [AllowEmptyCollection()][AllowEmptyString()][string[]]$Lines,
+        [Text.Encoding]$Encoding = (New-Object System.Text.UTF8Encoding $false)
     )
 
     $temporary = "$Path.computer-snapshot.tmp"
-    $encoding = New-Object System.Text.UTF8Encoding $false
+    $encoding = $Encoding
     $info = New-Object IO.FileInfo $Path
     # File.Replace cannot replace a read-only file: lift the flag for the
     # swap and put it back
@@ -146,9 +179,13 @@ Write-Verbose "Read hosts file '$hostsPath'"
 
 # One item per line: an active entry object, or the line as text
 $lines = [System.Collections.Generic.List[object]]::new()
+$hostsEncoding = New-Object System.Text.UTF8Encoding $false
 
 if ([IO.File]::Exists($hostsPath)) {
-    foreach ($line in [IO.File]::ReadAllLines($hostsPath)) {
+    $hostsEncoding = Get-HostsFileEncodingHC -Path $hostsPath
+    Write-Verbose "Hosts file encoding '$($hostsEncoding.WebName)'"
+
+    foreach ($line in [IO.File]::ReadAllLines($hostsPath, $hostsEncoding)) {
         $entry = ConvertFrom-HostsLineHC -Line $line
 
         if ($entry) {
@@ -347,7 +384,7 @@ else {
                 }
             )
 
-            Write-HostsFileHC -Path $hostsPath -Lines $text
+            Write-HostsFileHC -Path $hostsPath -Lines $text -Encoding $hostsEncoding
         }
         catch {
             $errors.Add(

@@ -1188,7 +1188,7 @@ function Start-RestoreAnswerServerHC {
         the command line. The pipe has a random name, admits only the
         current account and the Administrators group, accepts one
         connection, and closes after the answers are sent or after
-        TimeoutSeconds. Stop the returned instance to close it sooner.
+        TimeoutSeconds. Close it sooner with Stop-RestoreAnswerServerHC.
     #>
     param(
         [Parameter(Mandatory)][System.Collections.IDictionary]$Answers,
@@ -1197,12 +1197,16 @@ function Start-RestoreAnswerServerHC {
 
     $pipeName = 'ComputerSnapshot-' + [guid]::NewGuid().ToString('N')
     $bytes = ConvertTo-RestoreAnswerBytesHC -Answers $Answers
+    # Stop-RestoreAnswerServerHC sets Stop, which the server notices within
+    # a fraction of a second
+    $control = [hashtable]::Synchronized(@{ Stop = $false })
 
     $serve = {
         param(
             [string]$PipeName,
             [byte[]]$Bytes,
-            [int]$TimeoutSeconds
+            [int]$TimeoutSeconds,
+            $Control
         )
 
         $pipes = 'System.IO.Pipes'
@@ -1243,10 +1247,12 @@ function Start-RestoreAnswerServerHC {
 
         try {
             $connection = $server.BeginWaitForConnection($null, $null)
-            $timeout = [TimeSpan]::FromSeconds($TimeoutSeconds)
+            $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
 
-            if (-not $connection.AsyncWaitHandle.WaitOne($timeout)) {
-                return
+            while (-not $connection.AsyncWaitHandle.WaitOne(200)) {
+                if ($Control.Stop -or [DateTime]::UtcNow -ge $deadline) {
+                    return
+                }
             }
 
             $server.EndWaitForConnection($connection)
@@ -1267,6 +1273,7 @@ function Start-RestoreAnswerServerHC {
             PipeName       = $pipeName
             Bytes          = $bytes
             TimeoutSeconds = $TimeoutSeconds
+            Control        = $control
         }
     )
     $null = $powerShell.BeginInvoke()
@@ -1274,7 +1281,34 @@ function Start-RestoreAnswerServerHC {
     [pscustomobject]@{
         PipeName   = $pipeName
         PowerShell = $powerShell
+        Control    = $control
     }
+}
+
+function Stop-RestoreAnswerServerHC {
+    <#
+    .SYNOPSIS
+        Close the answer server at once, also when no restore process has
+        connected, and release it.
+    .DESCRIPTION
+        Stopping the PowerShell instance alone waits until the server stops
+        waiting for a connection, which can take the whole timeout.
+    #>
+    param(
+        [Parameter(Mandatory)]$Server
+    )
+
+    if ($null -ne $Server.Control) {
+        $Server.Control.Stop = $true
+    }
+
+    $powerShell = $Server.PowerShell
+    if ($null -eq $powerShell) {
+        return
+    }
+
+    try { $powerShell.Stop() }
+    finally { $powerShell.Dispose() }
 }
 
 function Receive-RestoreAnswersHC {

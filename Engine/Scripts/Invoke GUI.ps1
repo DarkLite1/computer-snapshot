@@ -2263,7 +2263,8 @@ function Start-RestoreWizardJobHC {
     }
     catch {
         if ($null -ne $server) {
-            $server.PowerShell.Stop()
+            Stop-RestoreAnswerServerHC -Server $server
+            $null = $state.AnswerServers.Remove($server)
         }
         throw
     }
@@ -3435,8 +3436,7 @@ try {
 finally {
     # A restore that has not read its answers yet asks for them itself
     foreach ($server in $restoreWizard.Tag.AnswerServers) {
-        $server.PowerShell.Stop()
-        $server.PowerShell.Dispose()
+        Stop-RestoreAnswerServerHC -Server $server
     }
     $form.Dispose()
 }

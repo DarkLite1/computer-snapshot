@@ -21,9 +21,19 @@ Describe 'Answers handed over by the wizard' {
     }
     AfterEach {
         if ($server) {
-            $server.PowerShell.Stop()
-            $server.PowerShell.Dispose()
+            Stop-RestoreAnswerServerHC -Server $server
         }
+    }
+    It 'closes at once when stopped before anyone connected' {
+        $server = Start-RestoreAnswerServerHC -Answers $wizardAnswers -TimeoutSeconds 120
+        # Let the server start waiting for a connection
+        Start-Sleep -Milliseconds 500
+
+        $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+        Stop-RestoreAnswerServerHC -Server $server
+        $server = $null
+
+        $stopwatch.Elapsed.TotalSeconds | Should -BeLessThan 10
     }
     It 'hands every answer over once, from memory, with case-sensitive keys' {
         $server = Start-RestoreAnswerServerHC -Answers $wizardAnswers

@@ -1716,6 +1716,21 @@ Describe 'Restore wizard' {
         }
         $wizard.Tag.Answers | Should -BeNullOrEmpty
     }
+    It ('stops and forgets the answer server when the restore cannot start') {
+        Mock Stop-RestoreAnswerServerHC
+        Mock Start-ConfigurationJobHC { throw 'Could not start' }
+        & $chooseConfiguration 'Prompted'
+        $next.PerformClick()
+        & $chooseAnswerFile 'Kiosk\Brussels\Kiosk.json'
+        (& $answerRows)[1].Cells[1].Value = 'Typed-secret!42'
+        $next.PerformClick()
+
+        $next.PerformClick()
+
+        Should -Invoke Stop-RestoreAnswerServerHC @once
+        Should -Invoke Show-WizardErrorHC @once
+        $wizard.Tag.AnswerServers.Count | Should -Be 0
+    }
     It ('asks every question without an answer file, and goes straight to ' +
         'the review when the checked sections ask nothing') {
         & $chooseConfiguration 'Prompted'

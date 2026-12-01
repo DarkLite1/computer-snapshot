@@ -49,6 +49,25 @@ function Resolve-AccountNameHC {
     }
     $accountName
 }
+function Test-SameAccountHC {
+    # Get-SmbShareAccess returns 'PC\bob' for a configured 'bob', so compare
+    # the SIDs and fall back to the names for an account that cannot be
+    # resolved
+    param([string]$First, [string]$Second)
+
+    if ($First -eq $Second) { return $true }
+    try {
+        $sids = foreach ($name in $First, $Second) {
+            ([System.Security.Principal.NTAccount]$name).Translate(
+                [System.Security.Principal.SecurityIdentifier]
+            ).Value
+        }
+        $sids[0] -eq $sids[1]
+    }
+    catch {
+        $false
+    }
+}
 function Test-AdministrativeShareHC {
     param([string]$Name)
     $Name -match '^(ADMIN|IPC|[A-Za-z])\$$'
@@ -316,8 +335,9 @@ else {
                 )
                 foreach ($current in @(Get-SmbShareAccess -Name $share.Name)) {
                     $isDeny = [string]$current.AccessControlType -eq 'Deny'
+                    $currentName = $current.AccountName
                     $isWanted = $wanted | Where-Object {
-                        $_.AccountName -eq $current.AccountName -and
+                        (Test-SameAccountHC $_.AccountName $currentName) -and
                         $_.IsDeny -eq $isDeny -and
                         (
                             $isDeny -or

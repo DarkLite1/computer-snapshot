@@ -189,6 +189,36 @@ Describe 'Smb shares import' {
         }
         Should -Invoke @invokeParams
     }
+    It 'keeps the permission of an account configured without a prefix' {
+        Mock Get-SmbShareAccess {
+            [pscustomobject]@{
+                AccountName       = "$env:USERDOMAIN\$env:USERNAME"
+                AccessControlType = 'Allow'
+                AccessRight       = 'Full'
+            }
+        }
+        $data = @(
+            [pscustomobject]@{
+                Name   = 'Data'
+                Path   = $folder
+                Access = @(
+                    [pscustomobject]@{
+                        AccountName       = $env:USERNAME
+                        AccessControlType = 'Allow'
+                        AccessRight       = 'Full'
+                    }
+                )
+            }
+        )
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        Should -Invoke Grant-SmbShareAccess -Times 1 -Exactly
+        Should -Invoke Revoke-SmbShareAccess -Times 0 -Exactly
+    }
     It ('keeps existing share permissions when a configured account does ' +
         'not exist') {
         $data = @(

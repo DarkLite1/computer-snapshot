@@ -108,6 +108,28 @@ Describe 'Firewall rules import errors' {
             $NewName -like 'My [[]x] rule.backup-*'
         }
     }
+    It 'says the new rule exists when the old rule cannot be removed' {
+        Mock Remove-NetFirewallRule { throw 'Access is denied' }
+        $data = @(
+            [pscustomobject]@{
+                Name        = 'Existing'
+                DisplayName = 'Existing'
+                Direction   = 'Inbound'
+                Action      = 'Allow'
+            }
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count | Should -Be 1
+        $result[0].Errors[0] | Should -BeLike (
+            "Firewall rule 'Existing' (Existing) was created, but the old " +
+            "rule could not be removed and is kept as 'Existing.backup-*': " +
+            'Access is denied'
+        )
+    }
     It 'keeps the existing rule when the new rule cannot be created' {
         $data = @(
             [pscustomobject]@{

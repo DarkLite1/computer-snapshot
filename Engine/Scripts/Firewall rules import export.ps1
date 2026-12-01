@@ -421,6 +421,7 @@ Function Import-FirewallRulesHC {
 
                 #region Move an existing rule aside, so it can be restored
                 $backupName = $null
+                $newRuleCreated = $false
                 if ($rule.Name) {
                     $existingRule = @(
                         Get-FirewallRuleByNameHC -Name $rule.Name `
@@ -443,6 +444,7 @@ Function Import-FirewallRulesHC {
                 try {
                     $newRuleParams.PolicyStore = $PolicyStore
                     $null = New-NetFirewallRule @newRuleParams
+                    $newRuleCreated = $true
                 }
                 catch {
                     $createError = $_
@@ -470,20 +472,9 @@ Function Import-FirewallRulesHC {
 
                 if ($backupName) {
                     Write-Verbose "Remove backup rule '$backupName'"
-                    try {
-                        Get-FirewallRuleByNameHC -Name $backupName `
-                            -PolicyStore $PolicyStore |
-                        Remove-NetFirewallRule
-                    }
-                    catch {
-                        # The new rule exists: say what is left over, not
-                        # that creating the rule failed
-                        throw (
-                            "the new rule was created, but the old rule " +
-                            "could not be removed and is kept as " +
-                            "'$backupName': $($_.Exception.Message)"
-                        )
-                    }
+                    Get-FirewallRuleByNameHC -Name $backupName `
+                        -PolicyStore $PolicyStore |
+                    Remove-NetFirewallRule
                     $messages.Add(
                         "Replaced firewall rule '$($rule.DisplayName)' " +
                         "($($rule.Name))"
@@ -497,11 +488,22 @@ Function Import-FirewallRulesHC {
                 }
             }
             Catch {
-                $errors.Add(
-                    'Failed to create firewall rule ' +
-                    "'$($rule.DisplayName)' ($($rule.Name)): " +
-                    "$($_.Exception.Message)"
-                )
+                if ($newRuleCreated) {
+                    # The old rule is still there next to the new one
+                    $errors.Add(
+                        "Firewall rule '$($rule.DisplayName)' " +
+                        "($($rule.Name)) was created, but the old rule " +
+                        "could not be removed and is kept as " +
+                        "'$backupName': $($_.Exception.Message)"
+                    )
+                }
+                else {
+                    $errors.Add(
+                        'Failed to create firewall rule ' +
+                        "'$($rule.DisplayName)' ($($rule.Name)): " +
+                        "$($_.Exception.Message)"
+                    )
+                }
             }
         }
     }

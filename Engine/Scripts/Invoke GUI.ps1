@@ -1161,6 +1161,8 @@ function Update-RestoreConfigurationListHC {
 
     try {
         $list.Items.Clear()
+        # The files may have changed: choosing one again reads it again
+        $Wizard.Tag.ConfigurationFile = $null
 
         foreach ($entry in Get-WizardConfigurationEntriesHC $Wizard.Tag.RootFolder) {
             $item = New-Object Windows.Forms.ListViewItem $entry.Name

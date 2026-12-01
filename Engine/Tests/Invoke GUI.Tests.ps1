@@ -1136,6 +1136,25 @@ Describe 'Restore wizard' {
         & $chooseConfiguration 'Examples\Kiosk'
         (& $find 'ConfigurationDescription').Text | Should -Be 'Example kiosk'
     }
+    It 'reads a configuration again after it is edited and refreshed' {
+        & $chooseConfiguration 'Plain'
+        (& $find 'ConfigurationDescription').Text |
+            Should -Be 'No description provided.'
+
+        Write-TestJsonHC "$root\Configurations\Plain.json" ([ordered]@{
+                SchemaVersion = 3
+                Description   = 'Edited description'
+                Items         = [ordered]@{
+                    UserAccounts = @([ordered]@{ Name = 'Example' })
+                }
+            })
+        (& $find 'WizardBack').PerformClick()
+        (& $find 'RefreshConfigurations').PerformClick()
+        & $chooseConfiguration 'Plain'
+
+        (& $find 'ConfigurationDescription').Text |
+            Should -Be 'Edited description'
+    }
     It ('grays out sections without data and needs at least one checked ' +
         'section') {
         & $chooseConfiguration 'Prompted'

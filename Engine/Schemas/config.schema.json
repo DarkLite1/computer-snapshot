@@ -1434,7 +1434,7 @@
       "properties": {
         "Dhcp": {
           "type": "boolean",
-          "description": "true: get the address from DHCP; the static addresses and default gateway are removed. Leave out for a static address."
+          "description": "true: get the address from DHCP; the static addresses and default gateway are removed, and so are hand-set DNS servers unless DNSServers lists the servers to use. Leave out for a static address."
         },
         "IPAddress": {
           "type": "string",
@@ -1461,7 +1461,7 @@
         },
         "DNSServers": {
           "type": "array",
-          "description": "DNS servers in order of use. An empty list makes DNS automatic again; omit to leave DNS unchanged.",
+          "description": "DNS servers in order of use; also allowed with Dhcp true, for an automatic address with fixed DNS servers. An empty list makes DNS automatic. When left out, a static address leaves DNS unchanged, while Dhcp true makes DNS automatic too.",
           "items": {
             "type": "string",
             "description": "DNS server IPv4 address, or {{ipv4:Description}}."

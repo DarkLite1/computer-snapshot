@@ -48,12 +48,23 @@
     }
   },
   {
-    "Comment": "Automatic address and DNS from DHCP; the DNS suffix is cleared.",
+    "Comment": "Automatic address and DNS from DHCP; the DNS suffix is cleared. Dhcp true makes DNS automatic too, so DNSServers can be left out; the empty list only makes that explicit.",
     "FindBy": { "Description": "Broadcom" },
     "Change": {
       "NewName": "LAN FACTORY",
       "DnsSuffix": "",
       "IPSettings": { "Dhcp": true, "DNSServers": [] }
+    }
+  },
+  {
+    "Comment": "Automatic address from DHCP, but fixed DNS servers: DNSServers can be combined with Dhcp true.",
+    "FindBy": { "Description": "Realtek" },
+    "Change": {
+      "NewName": "LAN WORKSHOP",
+      "IPSettings": {
+        "Dhcp": true,
+        "DNSServers": ["10.75.38.23", "10.75.38.22"]
+      }
     }
   }
 ]

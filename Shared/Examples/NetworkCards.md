@@ -23,9 +23,17 @@ Each entry in `NetworkCards` has two parts: `FindBy` says how to find the card, 
   {
     "FindBy": { "Description": "Broadcom" },
     "Change": { "IPSettings": { "Dhcp": true } }
+  },
+  {
+    "FindBy": { "Description": "Realtek" },
+    "Change": {
+      "IPSettings": { "Dhcp": true, "DNSServers": ["10.75.38.23", "10.75.38.22"] }
+    }
   }
 ]
 ```
+
+The first entry has a static address, the second a fully automatic card (address and DNS from DHCP), the third an automatic address with fixed DNS servers.
 
 `FindBy` has exactly one of:
 
@@ -45,8 +53,8 @@ Each entry in `NetworkCards` has two parts: `FindBy` says how to find the card, 
 | `IPSettings`      | sets the IPv4 address, gateway and DNS servers, see below                |
 
 - A static address needs `IPAddress` and `PrefixLength`. It turns DHCP off and replaces all IPv4 addresses and the default gateway of the card. `DefaultGateway` is optional and must be in the same subnet.
-- `{ "Dhcp": true }` makes the address automatic again; static addresses and the gateway are removed, and hand-set DNS servers too unless `DNSServers` is given.
-- `DNSServers` replaces the DNS servers, in order of use. An empty list makes DNS automatic; leaving it out keeps the current DNS servers.
+- `{ "Dhcp": true }` makes the card fully automatic: the address comes from DHCP, static addresses and the gateway are removed, and so are hand-set DNS servers, also on a card that already uses DHCP. To keep the address automatic but use fixed DNS servers, add `DNSServers`, for example `{ "Dhcp": true, "DNSServers": ["10.75.38.23", "10.75.38.22"] }`.
+- `DNSServers` replaces the DNS servers, in order of use, with a static address or with DHCP. An empty list makes DNS automatic. Leaving it out keeps the current DNS servers with a static address, but with `{ "Dhcp": true }` DNS becomes automatic too.
 - Use `{{ipv4:...}}` and `{{prefix:...}}` placeholders to ask for the values during the restore (see [Restore-Time Input](../../README.MD#-restore-time-input-placeholders)).
 - When a change to the IPv4 settings fails, for example because the address is already in use, the previous settings are put back: DHCP on or off, the addresses, the default gateway and the DNS servers. The report names the failure and says whether restoring them worked.
 - An export finds each card by its description and writes its current name in `NewName`, with its settings: `Dhcp: true`, or its static address, prefix and gateway, plus DNS servers that were set by hand. A card with several IPv4 addresses exports the one on the subnet of the default gateway (otherwise the first one); the report says so. A card with neither DHCP nor an address, such as one that was never set up, gets no `IPSettings`, so a restore leaves its IP settings alone.

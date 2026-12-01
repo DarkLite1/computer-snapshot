@@ -317,6 +317,22 @@ function Get-IPv4StateHC {
     }
 }
 
+function Remove-IPv4DefaultRouteHC {
+    # Removing the address can already remove the default route, and
+    # Remove-NetRoute fails when there is none: read the routes again
+    param([Parameter(Mandatory)]$Adapter)
+
+    $state = Get-IPv4StateHC -Adapter $Adapter
+    if ($state -and $state.Routes.Count) {
+        $params = @{
+            InterfaceIndex    = $Adapter.InterfaceIndex
+            DestinationPrefix = '0.0.0.0/0'
+            Confirm           = $false
+        }
+        Remove-NetRoute @params
+    }
+}
+
 function Restore-IPv4StateHC {
     # Best effort: puts back the IPv4 settings read by Get-IPv4StateHC before
     # a change, step by step, and returns the steps that failed
@@ -546,14 +562,7 @@ function Set-IPv4SettingsHC {
                     }
                     Remove-NetIPAddress @params
                 }
-                if ($state.Routes.Count) {
-                    $params = @{
-                        InterfaceIndex    = $index
-                        DestinationPrefix = '0.0.0.0/0'
-                        Confirm           = $false
-                    }
-                    Remove-NetRoute @params
-                }
+                Remove-IPv4DefaultRouteHC -Adapter $Adapter
                 $params = @{
                     InterfaceIndex = $index
                     AddressFamily  = 'IPv4'
@@ -616,14 +625,7 @@ function Set-IPv4SettingsHC {
                     }
                     Remove-NetIPAddress @params
                 }
-                if ($current.Routes.Count) {
-                    $params = @{
-                        InterfaceIndex    = $index
-                        DestinationPrefix = '0.0.0.0/0'
-                        Confirm           = $false
-                    }
-                    Remove-NetRoute @params
-                }
+                Remove-IPv4DefaultRouteHC -Adapter $Adapter
                 $newAddress = @{
                     InterfaceIndex = $index
                     AddressFamily  = 'IPv4'

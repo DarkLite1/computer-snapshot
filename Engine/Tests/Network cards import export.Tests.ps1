@@ -1264,6 +1264,8 @@ Describe 'Keeping the old IPv4 settings when a change fails' {
             FailAddresses = @('10.20.67.9')
             FailDhcp      = $false
             FailDns       = $false
+            # Windows can remove the default route together with the address
+            DropRoutes    = $false
         }
         Mock Get-NetIPInterface {
             [pscustomobject]@{ Dhcp = $fakeCard.Dhcp }
@@ -1290,8 +1292,12 @@ Describe 'Keeping the old IPv4 settings when a change fails' {
                 $fakeCard.Addresses |
                 Where-Object { $IPAddress -and $_.IPAddress -ne $IPAddress }
             )
+            if ($fakeCard.DropRoutes) { $fakeCard.Gateways = @() }
         }
         Mock Remove-NetRoute {
+            if (-not @($fakeCard.Gateways).Count) {
+                throw 'No matching MSFT_NetRoute objects found'
+            }
             $fakeCard.Gateways = @(
                 $fakeCard.Gateways |
                 Where-Object { $NextHop -and $_ -ne $NextHop }
@@ -1369,6 +1375,18 @@ Describe 'Keeping the old IPv4 settings when a change fails' {
         $fakeCard.Addresses.IPAddress | Should -Be @('10.20.67.2')
         $fakeCard.Gateways | Should -Be @('10.20.67.254')
         $result.Messages | Should -BeNullOrEmpty
+    }
+    It ('does not fail on the default route that Windows removed together ' +
+        'with the old address') {
+        $fakeCard.DropRoutes = $true
+        $fakeCard.FailAddresses = @()
+        $fakeData[0].Change.IPSettings.IPAddress = '10.20.67.5'
+
+        $result = . $scriptPath -Action Import -Data $fakeData -RootFolder $TestDrive
+
+        $result.Errors.Count | Should -Be 0 -Because ($result.Errors -join '; ')
+        $fakeCard.Addresses.IPAddress | Should -Be @('10.20.67.5')
+        $fakeCard.Gateways | Should -Be @('10.20.67.254')
     }
     It 'turns DHCP on again when the new static address of a DHCP card fails' {
         $fakeCard.Dhcp = 'Enabled'

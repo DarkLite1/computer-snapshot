@@ -13,6 +13,11 @@ param(
     [switch]$NoShow
 )
 
+# A relative root must not resolve against another directory later: .NET
+# uses the process directory, PowerShell the current location
+$RootFolder = $ExecutionContext.SessionState.Path.
+    GetUnresolvedProviderPathFromPSPath($RootFolder)
+
 . "$PSScriptRoot\..\Common\Section.ps1"
 . "$PSScriptRoot\..\Common\RestoreInput.ps1"
 

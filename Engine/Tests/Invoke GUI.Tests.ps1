@@ -881,6 +881,26 @@ Describe 'Export scheduled task folders' {
 }
 
 Describe 'Elevated process launch' {
+    It 'resolves a relative root folder against the PowerShell location' {
+        $folder = Join-Path $TestDrive 'Relative start'
+        $null = New-Item -Path $folder -ItemType Directory
+        $savedDirectory = [Environment]::CurrentDirectory
+        Push-Location $folder
+        try {
+            # The process directory differs from the PowerShell location
+            [Environment]::CurrentDirectory = $env:SystemRoot
+            $resolved = & {
+                . "$PSScriptRoot\..\Scripts\Invoke GUI.ps1" -NoShow -RootFolder '.'
+                $RootFolder
+            }
+        }
+        finally {
+            [Environment]::CurrentDirectory = $savedDirectory
+            Pop-Location
+        }
+
+        $resolved | Should -BeExactly $folder
+    }
     It 'throws the Win32Exception of a failed launch, not a wrapper' {
         $caught = $null
         try {

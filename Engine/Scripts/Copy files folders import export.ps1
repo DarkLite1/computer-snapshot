@@ -150,6 +150,19 @@ function Copy-FolderContentHC {
     foreach ($child in $children) {
         $target = Join-Path -Path $Destination -ChildPath $child.Name
 
+        # A junction or symbolic link can point back into the tree, which
+        # would copy forever
+        if (
+            $child.PSIsContainer -and
+            $child.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)
+        ) {
+            $Failures.Add(
+                "'$($child.FullName)' is a junction or symbolic link and " +
+                'was not copied'
+            )
+            continue
+        }
+
         if ($child.PSIsContainer) {
             try {
                 $null = New-Item -Path $target -ItemType Directory -Force
@@ -241,6 +254,22 @@ else {
                     throw (
                         'FillPlaceholders only works for a file, ' +
                         'not for a folder'
+                    )
+                }
+
+                $fromFull = [IO.Path]::GetFullPath($from).TrimEnd('\')
+                $toFull = [IO.Path]::GetFullPath($to).TrimEnd('\')
+                if (
+                    $toFull.Equals(
+                        $fromFull, [StringComparison]::OrdinalIgnoreCase
+                    ) -or
+                    $toFull.StartsWith(
+                        "$fromFull\", [StringComparison]::OrdinalIgnoreCase
+                    )
+                ) {
+                    throw (
+                        "the destination '$to' is the source folder or " +
+                        'inside it'
                     )
                 }
 

@@ -70,6 +70,32 @@ Describe 'Copy files folders import' {
         Get-Content -LiteralPath (Join-Path $root 'Missing\Folder\a.txt') |
             Should -Be 'a'
     }
+    It ('does not follow a junction, and refuses a destination inside the ' +
+        'source folder') {
+        $outside = Join-Path $root 'Outside'
+        $null = New-Item -Path $outside -ItemType Directory
+        'o' | Set-Content -LiteralPath (Join-Path $outside 'o.txt')
+        $null = & cmd.exe /c mklink /J (Join-Path $source 'link') $outside
+
+        $data = @(
+            [pscustomobject]@{ From = 'Files\App'; To = $destination }
+            [pscustomobject]@{
+                From = 'Files\App'
+                To   = (Join-Path $source 'sub\copy')
+            }
+        )
+        $result = @(& $scriptPath -Action Import -Data $data -RootFolder $root)
+
+        $result[0].Errors.Count | Should -Be 2
+        $result[0].Errors[0] | Should -BeLike '*junction or symbolic link*'
+        $result[0].Errors[1] | Should -BeLike '*is the source folder or inside it*'
+        Test-Path -LiteralPath (Join-Path $destination 'a.txt') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $destination 'link') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $source 'sub\copy') | Should -BeFalse
+        # Remove the junction itself, not the folder it points to
+        (Get-Item -LiteralPath (Join-Path $source 'link')).Delete()
+        Test-Path -LiteralPath (Join-Path $outside 'o.txt') | Should -BeTrue
+    }
     It 'copies a file to the root of a drive' {
         $driveFolder = Join-Path $root 'Drive'
         $null = New-Item -Path $driveFolder -ItemType Directory

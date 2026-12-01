@@ -25,9 +25,12 @@
     IPSettings either makes the card use DHCP ({ Dhcp = $true }), or gives it
     one static IPAddress with PrefixLength, an optional DefaultGateway and
     optional DNSServers. A static address replaces all IPv4 addresses and the
-    default gateway of the card. DNSServers replaces the DNS servers; an
-    empty list makes DNS automatic again and omitting it leaves DNS
-    unchanged. When an IPv4 change fails, the previous DHCP setting,
+    default gateway of the card. DNSServers replaces the DNS servers, also
+    with DHCP, so the address can be automatic while the DNS servers are
+    fixed; an empty list makes DNS automatic. When DNSServers is left out,
+    a static address leaves DNS unchanged, but Dhcp true makes DNS
+    automatic too, also on a card that already uses DHCP, so the card is
+    fully automatic. When an IPv4 change fails, the previous DHCP setting,
     addresses, default gateway and DNS servers are restored, best effort,
     and the error says whether that worked.
 
@@ -599,19 +602,22 @@ function Set-IPv4SettingsHC {
                 }
                 Set-NetIPInterface @params
                 "Network card $Label now gets its IPv4 address from DHCP"
-                if (
-                    $names -notcontains 'DNSServers' -and
-                    $state.DnsServers.Count
-                ) {
-                    $failedStep = 'automatic DNS could not be set'
-                    $dnsChanged = $true
-                    $params = @{
-                        InterfaceIndex       = $index
-                        ResetServerAddresses = $true
-                    }
-                    Set-DnsClientServerAddress @params
-                    "Network card $Label now gets its DNS servers from DHCP"
+            }
+            # Dhcp true means fully automatic: hand-set DNS servers go too,
+            # unless DNSServers says what they must be
+            if (
+                $names -notcontains 'DNSServers' -and
+                $state.DnsServers.Count
+            ) {
+                Write-Verbose "Network card $($Label): set automatic DNS"
+                $failedStep = 'automatic DNS could not be set'
+                $dnsChanged = $true
+                $params = @{
+                    InterfaceIndex       = $index
+                    ResetServerAddresses = $true
                 }
+                Set-DnsClientServerAddress @params
+                "Network card $Label now gets its DNS servers from DHCP"
             }
         }
         else {

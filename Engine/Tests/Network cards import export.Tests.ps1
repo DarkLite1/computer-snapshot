@@ -668,6 +668,63 @@ Describe 'Finding the card and IPv4 settings' {
         } -Times 1 -Exactly
         Should -Invoke New-NetIPAddress -Times 0 -Exactly
     }
+    It 'makes hand-set DNS automatic on a card that already uses DHCP' {
+        $fakeIPv4.NameServer = '10.75.38.23'
+        $data = @(
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{ Name = 'Ethernet' }
+                Change = [pscustomobject]@{
+                    IPSettings = [pscustomobject]@{ Dhcp = $true }
+                }
+            }
+        )
+
+        $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count | Should -Be 0 -Because ($result.Errors -join '; ')
+        $result.Messages | Should -Be @(
+            "Network card 'Ethernet' now gets its DNS servers from DHCP"
+        )
+        Should -Invoke Set-NetIPInterface -Times 0 -Exactly
+        Should -Invoke Set-DnsClientServerAddress -ParameterFilter {
+            $ResetServerAddresses
+        } -Times 1 -Exactly
+    }
+    It 'sets the DNS servers that DNSServers lists, with or without DHCP' {
+        $fakeIPv4.NameServer = '10.99.99.99'
+        $data = @(
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{ Name = 'Ethernet' }
+                Change = [pscustomobject]@{
+                    IPSettings = [pscustomobject]@{
+                        Dhcp       = $true
+                        DNSServers = @('10.75.38.23', '10.75.38.22')
+                    }
+                }
+            }
+        )
+
+        $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count | Should -Be 0 -Because ($result.Errors -join '; ')
+        Should -Invoke Set-NetIPInterface -Times 0 -Exactly
+        Should -Invoke Set-DnsClientServerAddress -Times 1 -Exactly `
+            -ParameterFilter {
+            -not $ResetServerAddresses -and
+            ($ServerAddresses -join ',') -eq '10.75.38.23,10.75.38.22'
+        }
+
+        # The same when the card is switched from a static address
+        $fakeIPv4.Dhcp = 'Disabled'
+        $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count | Should -Be 0 -Because ($result.Errors -join '; ')
+        Should -Invoke Set-NetIPInterface -Times 1 -Exactly -ParameterFilter {
+            $Dhcp -eq 'Enabled'
+        }
+        Should -Invoke Set-DnsClientServerAddress -Times 0 -Exactly `
+            -ParameterFilter { $ResetServerAddresses }
+    }
     It 'leaves a DHCP card alone when it should use DHCP' {
         $data = @(
             [pscustomobject]@{

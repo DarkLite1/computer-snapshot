@@ -10,8 +10,9 @@
     - Remove: delete the variable.
     - AddToList: add each of Values to a list such as Path, at the end,
       when it is not in the list yet. Case and a trailing '\' are ignored.
-    - RemoveFromList: remove each of Values from such a list.
-
+    - RemoveFromList: remove each of Values from such a list. A list that
+      would become empty is kept as it is and reported; use Remove to delete
+      the variable.
     The registry value keeps its type, so Path stays expandable. Programs
     started afterwards see the change, and so do the next sections of this
     restore. Each failed entry is reported in Errors and the remaining
@@ -207,6 +208,7 @@ else {
             $old = if ($current) { $current.Value } else { $null }
             $kind = if ($current) { $current.Kind } else { 'String' }
             $new = $old
+            $keptEmptyList = $false
 
             switch ($entryAction) {
                 'Set' {
@@ -239,11 +241,26 @@ else {
                         }
                     )
                     $new = $list -join ';'
-                    # Only the entries are removed, not an emptied list
-                    if (-not $new -and $current) { $new = $old }
+                    # Only the entries are removed, not an emptied list; Remove
+                    # deletes the variable
+                    if (-not $new -and $current) {
+                        $oldEntries = @(
+                            [string]$old -split ';' | Where-Object { $_ }
+                        )
+                        $keptEmptyList = $oldEntries.Count -gt 0
+                        $new = $old
+                    }
                 }
             }
 
+            if ($keptEmptyList) {
+                $messages.Add(
+                    "Kept $label unchanged: removing these entries would " +
+                    'leave it empty; use the Remove action to delete the ' +
+                    'variable'
+                )
+                continue
+            }
             if ([string]$new -ceq [string]$old) {
                 $messages.Add("$label is already correct")
                 continue

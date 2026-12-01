@@ -72,6 +72,25 @@ Describe 'Environment variables' {
         } -Times 1 -Exactly
         Should -Invoke Send-EnvironmentChangeHC -Times 1 -Exactly
     }
+    It 'reports a list that removing would empty instead of saying it is correct' {
+        $importParams.Data = @(
+            [pscustomobject]@{
+                Name   = 'VENDOR_HOME'
+                Action = 'RemoveFromList'
+                Values = @('C:\Vendor')
+            }
+        )
+
+        $result = & $scriptPath @importParams
+
+        $result.Errors | Should -BeNullOrEmpty
+        $result.Messages | Should -Be @(
+            "Kept Machine variable 'VENDOR_HOME' unchanged: removing these " +
+            'entries would leave it empty; use the Remove action to delete ' +
+            'the variable'
+        )
+        Should -Invoke Set-EnvironmentVariableHC -Times 0 -Exactly
+    }
     It 'creates, changes and removes variables, for the computer or user' {
         $importParams.Data = @(
             [pscustomobject]@{ Name = 'TOOLS'; Value = '%ProgramData%\T' }

@@ -331,6 +331,44 @@ Describe 'Configuration launcher' {
             $command.Contains(' -AnswerFile ')
         }
     }
+    It ('keeps typographic single quotes in paths through elevation, so the ' +
+        'command parses') {
+        $curly = [string][char]0x2019
+        $configurationFile = Join-Path (Split-Path $testConfigurationFile) (
+            "O${curly}Brien.json"
+        )
+        $document.Settings.RunElevated = $true
+        $document | ConvertTo-Json -Depth 20 |
+            Set-Content -LiteralPath $configurationFile -Encoding UTF8
+        $launched = [System.Collections.Generic.List[string]]::new()
+        Mock Start-Process {
+            $launched.Add([Text.Encoding]::Unicode.GetString(
+                    [Convert]::FromBase64String($ArgumentList[-1])
+                ))
+        }
+
+        $testParams = @{
+            ConfigurationFile = $configurationFile
+            StartScript       = $testStartScript
+            SkipConfirmation  = $true
+        }
+        . $testScript @testParams
+
+        $launched.Count | Should -Be 1
+        $errors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseInput(
+            $launched[0], [ref]$null, [ref]$errors
+        )
+        $errors.Count | Should -Be 0 -Because (
+            "$($errors.Message -join '; ') in: $($launched[0])"
+        )
+        $elements = $ast.EndBlock.Statements[0].PipelineElements[0].CommandElements
+        $index = 0..($elements.Count - 2) | Where-Object {
+            $elements[$_] -is [Management.Automation.Language.CommandParameterAst] -and
+            $elements[$_].ParameterName -eq 'ConfigurationFile'
+        }
+        $elements[$index + 1].Value | Should -BeExactly $configurationFile
+    }
     It ('passes the answer pipe of the wizard to the main script and ' +
         'through elevation') {
         $testParams = @{

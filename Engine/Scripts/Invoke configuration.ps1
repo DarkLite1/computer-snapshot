@@ -136,18 +136,13 @@ if (
     -not (Test-ElevatedHC)
 ) {
     Write-Verbose 'Administrator rights required, restart elevated'
-    $format = (
-        "& '{0}' -ConfigurationFile '{1}' -StartScript '{2}' " +
-        '-SkipConfirmation'
-    )
-    $command = $format -f @(
-        $PSCommandPath.Replace("'", "''"),
-        $configurationPath.Replace("'", "''"),
-        $StartScript.Replace("'", "''")
-    )
+    $command = "& {0} -ConfigurationFile {1} -StartScript {2} -SkipConfirmation" -f
+        (ConvertTo-QuotedLiteralHC $PSCommandPath),
+        (ConvertTo-QuotedLiteralHC $configurationPath),
+        (ConvertTo-QuotedLiteralHC $StartScript)
     if ($null -ne $Items) {
         $itemArguments = (
-            $Items | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }
+            $Items | ForEach-Object { ConvertTo-QuotedLiteralHC $_ }
         ) -join ','
         $command += " -Items @($itemArguments)"
     }
@@ -161,10 +156,10 @@ if (
         $command += " -RestartDelaySeconds $RestartDelaySeconds"
     }
     if ($PSBoundParameters.ContainsKey('AnswerFile')) {
-        $command += " -AnswerFile '" + $AnswerFile.Replace("'", "''") + "'"
+        $command += ' -AnswerFile ' + (ConvertTo-QuotedLiteralHC $AnswerFile)
     }
     if ($PSBoundParameters.ContainsKey('AnswerPipe')) {
-        $command += " -AnswerPipe '" + $AnswerPipe.Replace("'", "''") + "'"
+        $command += ' -AnswerPipe ' + (ConvertTo-QuotedLiteralHC $AnswerPipe)
     }
     if ($SkipSoftwareInstall.Count) {
         $command += " -SkipSoftwareInstall @($($SkipSoftwareInstall -join ','))"

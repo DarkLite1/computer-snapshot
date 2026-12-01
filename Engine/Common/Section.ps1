@@ -286,6 +286,14 @@ function Test-ElevatedHC {
     }
 }
 
+function ConvertTo-QuotedLiteralHC {
+    # A single-quoted PowerShell string; the typographic single quotes count
+    # as quotes too and are doubled like the straight one
+    param([string]$Value)
+
+    "'" + ($Value -replace "(['\u2018-\u201B])", '$1$1') + "'"
+}
+
 function Resolve-RootPathHC {
     param(
         [Parameter(Mandatory)][string]$Path,

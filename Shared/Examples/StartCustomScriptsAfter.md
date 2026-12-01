@@ -22,6 +22,23 @@ those codes in `SuccessExitCodes` for a script that ends with robocopy:
 ]
 ```
 
+## Where and how long a script runs
+
+A script runs in its own PowerShell runspace that shares the console, so a
+prompt such as `Read-Host` still works. It starts in the USB root folder, so
+its relative paths start there, and what it changes (its location,
+variables) does not reach the restore. A script that runs longer than
+`TimeoutMinutes` (default 60, at most 1440) is stopped and fails, so a script
+that waits for input cannot block the restore for ever. A script that cannot
+be stopped, for example while it waits at a prompt, is reported as still
+running and the restore continues.
+
+```json
+"StartCustomScriptsBefore": [
+  { "Path": "Files\\Long job.ps1", "TimeoutMinutes": 180 }
+]
+```
+
 ## Example: Dell driver updates after a restore
 
 [Shared/Examples/StartCustomScriptsAfter.json](StartCustomScriptsAfter.json)

@@ -43,6 +43,56 @@ exit 3
 Write-Output (Get-Location).Path
 Set-Location $env:SystemRoot
 '@ | Set-Content -LiteralPath (Join-Path $customRoot 'Files\where.ps1')
+
+        @'
+Write-Output 'started'
+Start-Sleep -Seconds 60
+Write-Output 'never reached'
+'@ | Set-Content -LiteralPath (Join-Path $customRoot 'Files\slow.ps1')
+
+        @'
+cmd.exe /c exit 3
+'@ | Set-Content -LiteralPath (Join-Path $customRoot 'Files\native.ps1')
+    }
+    It 'stops a script that takes longer than its time limit and reports it' {
+        $data = @(
+            [pscustomobject]@{
+                Path           = 'Files\slow.ps1'
+                # Seconds in minutes: the schema allows whole minutes
+                TimeoutMinutes = 0.05
+            }
+            [pscustomobject]@{ Path = 'Files\ok.ps1' }
+        )
+
+        $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $customRoot
+        )
+
+        $stopwatch.Elapsed.TotalSeconds | Should -BeLessThan 25
+        $result[0].Errors | Should -Be @(
+            "Script 'Files\slow.ps1' failed: the script did not finish " +
+            'within 0.05 minute(s) and was stopped'
+        )
+        $result[0].Messages | Should -Contain 'Files\slow.ps1: started'
+        $result[0].Messages | Should -Contain "Ran script 'Files\ok.ps1'"
+    }
+    It 'accepts exit codes of programs a script ran, not only exit statements' {
+        $data = @(
+            [pscustomobject]@{
+                Path             = 'Files\native.ps1'
+                SuccessExitCodes = @(0, 3)
+            }
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $customRoot
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        $result[0].Messages |
+            Should -Contain "Ran script 'Files\native.ps1' (exit code 3)"
     }
     It ('runs a script in the root folder and leaves the location of the ' +
         'caller alone') {

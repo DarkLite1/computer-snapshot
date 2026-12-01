@@ -573,6 +573,22 @@
             "type": "string",
             "description": "PowerShell script path, relative to the USB root or absolute."
           },
+          "TimeoutMinutes": {
+            "default": 60,
+            "description": "Minutes the script may run; then it is stopped and fails, so a script that waits for input cannot block the restore; or {{number:Description}} to ask for it.",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1440
+              },
+              {
+                "type": "string",
+                "description": "a whole number or {{number:Description}}",
+                "pattern": "^\\{\\{number:[^{}\\r\\n]+\\}\\}$"
+              }
+            ]
+          },
           "Arguments": {
             "type": "object",
             "description": "Named PowerShell parameters passed to a custom script.",
@@ -657,6 +673,22 @@
           "Path": {
             "type": "string",
             "description": "PowerShell script path, relative to the USB root or absolute."
+          },
+          "TimeoutMinutes": {
+            "default": 60,
+            "description": "Minutes the script may run; then it is stopped and fails, so a script that waits for input cannot block the restore; or {{number:Description}} to ask for it.",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1440
+              },
+              {
+                "type": "string",
+                "description": "a whole number or {{number:Description}}",
+                "pattern": "^\\{\\{number:[^{}\\r\\n]+\\}\\}$"
+              }
+            ]
           },
           "Arguments": {
             "type": "object",

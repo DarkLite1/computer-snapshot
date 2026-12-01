@@ -60,7 +60,9 @@ Describe '<Name> data contract' -ForEach @(
         function Set-UserLanguageListHC { param($Languages) }
         function Get-UILanguageOverrideHC {}
         function Set-UILanguageOverrideHC { param($Language) }
-        function Invoke-CustomScriptHC { param($Path, $Arguments) }
+        function Invoke-CustomScriptHC {
+            param($Path, $Arguments, $WorkingFolder, $TimeoutSeconds)
+        }
         function Get-RegistryKeyStateHC { param($Path, $Name) }
         function Get-NetFirewallAddressFilter {
             param([switch]$All, $PolicyStore)
@@ -293,7 +295,15 @@ Describe '<Name> data contract' -ForEach @(
         Mock Start-Process { [pscustomobject]@{ ExitCode = 0 } }
         Mock Wait-ProcessTreeHC { [int]$Process.ExitCode }
         Mock Convert-Path { Join-Path $TestDrive 'example.exe' }
-        Mock Invoke-CustomScriptHC { 'Custom script output' }
+        Mock Invoke-CustomScriptHC {
+            [pscustomobject]@{
+                Output   = @('Custom script output')
+                ExitCode = 0
+                TimedOut = $false
+                Stopped  = $true
+                Failure  = $null
+            }
+        }
         #endregion
     }
     It ('exports one result with data and string messages without ' +

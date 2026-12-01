@@ -9,8 +9,12 @@
 
     Import runs each PowerShell script in the list, relative to the USB root
     unless it is a full path, with Arguments as named parameters. A script
-    starts in the USB root folder, so its relative paths start there; a
-    Set-Location inside the script does not leak into the restore. Scripts run
+    runs in its own runspace, which shares the console, so a prompt still
+    works. It starts in the USB root folder, so its relative paths start
+    there, and nothing it changes (location, variables) reaches the restore.
+    A script that runs longer than TimeoutMinutes (default 60) is stopped
+    and fails, so a script waiting for input cannot block the restore; one
+    that cannot be stopped is reported and left running. Scripts run
     with the normal PowerShell error behavior, so an error inside a script
     does not stop that script unless the script decides so.
 
@@ -45,11 +49,85 @@ $ErrorActionPreference = 'Stop'
 
 #region Windows helpers
 function Invoke-CustomScriptHC {
+    <#
+    .SYNOPSIS
+        Run a script in its own runspace, which shares the host so prompts
+        still work, and stop it when it takes longer than TimeoutSeconds.
+    .DESCRIPTION
+        Everything the script writes, in order, is in Output. The runspace
+        starts in WorkingFolder, and nothing the script changes (location,
+        variables) reaches the caller.
+    #>
     param(
         [string]$Path,
-        [hashtable]$Arguments
+        [hashtable]$Arguments,
+        [string]$WorkingFolder,
+        [double]$TimeoutSeconds
     )
-    & $Path @Arguments
+
+    $result = [pscustomobject]@{
+        Output   = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
+        ExitCode = 0
+        TimedOut = $false
+        Stopped  = $true
+        Failure  = $null
+    }
+    $runspace = [runspacefactory]::CreateRunspace($Host)
+    $runspace.Open()
+    $powerShell = [powershell]::Create()
+    $powerShell.Runspace = $runspace
+
+    try {
+        $null = $powerShell.AddScript({
+                param($Path, $Arguments, $WorkingFolder)
+                # The custom script gets the normal PowerShell error behavior
+                $ErrorActionPreference = 'Continue'
+                Set-Location -LiteralPath $WorkingFolder
+                $global:LASTEXITCODE = 0
+                & $Path @Arguments *>&1
+            }.ToString())
+        $null = $powerShell.AddArgument($Path).AddArgument($Arguments)
+        $null = $powerShell.AddArgument($WorkingFolder)
+
+        $inputData = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
+        $inputData.Complete()
+        $async = $powerShell.BeginInvoke($inputData, $result.Output)
+
+        $wait = [TimeSpan]::FromSeconds($TimeoutSeconds)
+        if ($async.AsyncWaitHandle.WaitOne($wait)) {
+            try { $powerShell.EndInvoke($async) }
+            catch {
+                $reason = $powerShell.InvocationStateInfo.Reason
+                $result.Failure = if ($reason) {
+                    $reason.Message
+                }
+                else {
+                    $_.Exception.Message
+                }
+            }
+            $result.ExitCode = [int](
+                $runspace.SessionStateProxy.PSVariable.GetValue('LASTEXITCODE')
+            )
+        }
+        else {
+            $result.TimedOut = $true
+            # A script that waits for the host cannot always be stopped
+            try {
+                $stop = $powerShell.BeginStop($null, $null)
+                $result.Stopped = $stop.AsyncWaitHandle.WaitOne(10000)
+            }
+            catch { $result.Stopped = $false }
+        }
+    }
+    finally {
+        # A script that is still running keeps its runspace
+        if ($result.Stopped) {
+            $powerShell.Dispose()
+            $runspace.Dispose()
+        }
+    }
+
+    $result
 }
 
 function ConvertTo-ArgumentsHC {
@@ -142,42 +220,56 @@ else {
             $successExitCodes = Get-SuccessExitCodesHC -Item $item
 
             Write-Verbose "Script '$path': run"
-            $global:LASTEXITCODE = 0
 
-            # Like the installers: relative paths in the script start at the
-            # root folder, and a Set-Location of the script stays inside
-            Push-Location -LiteralPath $RootFolder
-            try {
-                & {
-                    # The custom script gets the normal PowerShell error
-                    # behavior
-                    $ErrorActionPreference = 'Continue'
+            # Like the installers, a time limit; scripts can take long
+            $timeoutMinutes = if ($null -ne $item.TimeoutMinutes) {
+                [double]$item.TimeoutMinutes
+            }
+            else {
+                60
+            }
+            $runParams = @{
+                Path           = $path
+                Arguments      = $arguments
+                WorkingFolder  = $RootFolder
+                TimeoutSeconds = $timeoutMinutes * 60
+            }
+            $run = Invoke-CustomScriptHC @runParams
 
-                    Invoke-CustomScriptHC -Path $path -Arguments $arguments *>&1 |
-                    ForEach-Object {
-                        if ($_ -is [System.Management.Automation.ErrorRecord]) {
-                            $scriptErrors.Add([string]$_)
-                        }
-                        elseif (
-                            $_ -is [System.Management.Automation.WarningRecord]
-                        ) {
-                            $messages.Add("${name}: WARNING: $_")
-                        }
-                        elseif (
-                            $_ -is [System.Management.Automation.VerboseRecord] -or
-                            $_ -is [System.Management.Automation.DebugRecord]
-                        ) {
-                            # Not added to the report
-                        }
-                        elseif ($null -ne $_ -and "$_" -ne '') {
-                            $messages.Add("${name}: $_")
-                        }
-                    }
+            foreach ($record in $run.Output) {
+                if ($record -is [System.Management.Automation.ErrorRecord]) {
+                    $scriptErrors.Add([string]$record)
+                }
+                elseif (
+                    $record -is [System.Management.Automation.WarningRecord]
+                ) {
+                    $messages.Add("${name}: WARNING: $record")
+                }
+                elseif (
+                    $record -is [System.Management.Automation.VerboseRecord] -or
+                    $record -is [System.Management.Automation.DebugRecord]
+                ) {
+                    # Not added to the report
+                }
+                elseif ($null -ne $record -and "$record" -ne '') {
+                    $messages.Add("${name}: $record")
                 }
             }
-            finally { Pop-Location }
 
-            $exitCode = [int]$global:LASTEXITCODE
+            if ($run.TimedOut) {
+                $limit = "$timeoutMinutes minute(s)"
+                throw (
+                    "the script did not finish within $limit and " +
+                    $(if ($run.Stopped) { 'was stopped' }
+                        else { 'could not be stopped, it is still running' })
+                )
+            }
+
+            if ($run.Failure) {
+                throw $run.Failure
+            }
+
+            $exitCode = $run.ExitCode
             Write-Verbose "Script '$path': exit code $exitCode"
 
             if ($successExitCodes -notcontains $exitCode) {

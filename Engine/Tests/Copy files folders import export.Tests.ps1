@@ -56,6 +56,49 @@ Describe 'Copy files folders import' {
             Should -Be 0 -Because ($result[0].Errors -join '; ')
         Get-Content -LiteralPath $target | Should -Be 'a'
     }
+    It 'copies a file into a missing folder given with a trailing backslash' {
+        $data = @(
+            [pscustomobject]@{
+                From = 'Files\App\a.txt'
+                To   = (Join-Path $root 'Missing\Folder') + '\'
+            }
+        )
+        $result = @(& $scriptPath -Action Import -Data $data -RootFolder $root)
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        Get-Content -LiteralPath (Join-Path $root 'Missing\Folder\a.txt') |
+            Should -Be 'a'
+    }
+    It 'copies a file to the root of a drive' {
+        $driveFolder = Join-Path $root 'Drive'
+        $null = New-Item -Path $driveFolder -ItemType Directory
+        # Try letters until subst accepts one; a disconnected network drive
+        # also blocks its letter
+        $letter = $null
+        foreach ($candidate in 'ZYXWVUTSRQPO'.ToCharArray()) {
+            $null = & subst.exe "${candidate}:" $driveFolder 2>&1
+            if ($LASTEXITCODE -eq 0) { $letter = $candidate; break }
+        }
+        if (-not $letter) {
+            Set-ItResult -Skipped -Because 'no drive letter could be mapped'
+            return
+        }
+        try {
+            $data = @(
+                [pscustomobject]@{ From = 'Files\App\a.txt'; To = "${letter}:\a.txt" }
+                [pscustomobject]@{ From = 'Files\App\sub'; To = "${letter}:\" }
+            )
+            $result = @(& $scriptPath -Action Import -Data $data -RootFolder $root)
+
+            $result[0].Errors.Count |
+                Should -Be 0 -Because ($result[0].Errors -join '; ')
+        }
+        finally { & subst.exe "${letter}:" /D }
+
+        Get-Content -LiteralPath (Join-Path $driveFolder 'a.txt') | Should -Be 'a'
+        Get-Content -LiteralPath (Join-Path $driveFolder 's.txt') | Should -Be 's'
+    }
     It ('copies a single file with brackets in its name and creates ' +
         'missing folders') {
         $target = Join-Path $root 'New\Deep\[b].txt'

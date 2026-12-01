@@ -232,7 +232,7 @@ else {
                     )
                 }
 
-                $null = New-Item -Path $to -ItemType Directory -Force
+                $null = [IO.Directory]::CreateDirectory($to)
                 $failures = New-Object 'System.Collections.Generic.List[string]'
 
                 Write-Verbose "Copy the contents of folder '$from'"
@@ -259,18 +259,25 @@ else {
                 $what = "the contents of folder '$($item.From)'"
             }
             else {
+                # A destination that ends with a backslash is a folder that
+                # receives the file, also when it does not exist yet
+                if ($to -match '[\\/]$') {
+                    $to = [IO.Path]::Combine($to, $fromItem.Name)
+                }
                 # Like Copy-Item, an existing folder receives the file
-                if (
+                elseif (
                     $item.FillPlaceholders -eq $true -and
                     [IO.Directory]::Exists($to)
                 ) {
                     $to = [IO.Path]::Combine($to, $fromItem.Name)
                 }
 
-                $parent = Split-Path -Path $to -Parent
+                # Not Split-Path and New-Item: C:\ is no legal folder to
+                # create, and CreateDirectory accepts an existing folder
+                $parent = [IO.Path]::GetDirectoryName($to)
 
                 if ($parent) {
-                    $null = New-Item -Path $parent -ItemType Directory -Force
+                    $null = [IO.Directory]::CreateDirectory($parent)
                 }
 
                 if ($item.FillPlaceholders -eq $true) {

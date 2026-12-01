@@ -103,6 +103,8 @@ Describe 'NTP command failures' {
         $savedExitCode = $global:LASTEXITCODE
         Mock w32tm { $global:LASTEXITCODE = 0 }
         Mock Restart-Service
+        Mock Get-Service { [pscustomobject]@{ Status = 'Running' } }
+        Mock Start-Service
         Mock Test-Connection { $true }
         Mock Get-ItemProperty { [pscustomobject]@{ Type = 'NT5DS' } }
         $domainData = [pscustomobject]@{ SyncTimeWithDomain = $true }
@@ -222,6 +224,21 @@ Describe 'NTP command failures' {
             $Arguments -contains '/reliable:YES' -and
             $Arguments -notcontains '/reliable:NO'
         }
+    }
+    It 'starts a stopped time service before configuring it' {
+        $order = [System.Collections.Generic.List[string]]::new()
+        Mock Get-Service { [pscustomobject]@{ Status = 'Stopped' } }
+        Mock Start-Service { $order.Add('start') }
+        Mock w32tm {
+            $global:LASTEXITCODE = 0
+            $order.Add($Arguments[0])
+        }
+
+        $result = . $scriptPath -Action Import -Data $manualData -RootFolder $TestDrive
+
+        $result.Errors.Count |
+            Should -Be 0 -Because ($result.Errors -join '; ')
+        $order | Should -Be @('start', '/config', '/resync')
     }
     It 'does not require ICMP reachability to configure and synchronize NTP' {
         Mock Test-Connection { $false }

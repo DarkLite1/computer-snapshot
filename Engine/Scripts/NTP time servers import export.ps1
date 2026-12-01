@@ -144,6 +144,15 @@ else {
     # Only an explicit true announces this computer as a time source
     $reliable = $Data.Reliable -eq $true
     try {
+        # w32tm /config /update needs a running service, and on a PC outside
+        # a domain it is often stopped until something triggers it
+        $step = 'start the time service'
+        if ((Get-Service -Name w32time -ErrorAction Stop).Status -ne 'Running') {
+            Write-Verbose 'Start the time service'
+            Start-Service -Name w32time -ErrorAction Stop
+        }
+        $step = 'configure the time service'
+
         if ($Data.SyncTimeWithDomain) {
             Write-Verbose 'Sync time with the domain'
             Set-SynchronizeTimeWithDomainHC -Reliable $reliable

@@ -958,6 +958,22 @@ Describe 'Finding the card and IPv4 settings' {
                 '10.20.67.2 was exported')
         )
     }
+    It 'exports no IP settings for a card with neither DHCP nor an address' {
+        Mock Get-NetIPInterface {
+            [pscustomobject]@{ Dhcp = 'Disabled' }
+        } -ParameterFilter { $InterfaceIndex -eq 7 }
+        Mock Get-NetIPAddress {} -ParameterFilter { $InterfaceIndex -eq 7 }
+        Mock Get-NetRoute {} -ParameterFilter { $InterfaceIndex -eq 7 }
+        $fakeIPv4.NameServer = '10.75.38.23'
+
+        $result = . $scriptPath -Action Export -RootFolder $TestDrive
+
+        $unconfigured = (
+            $result.Data | Where-Object { $_.Change.NewName -eq 'Ethernet' }
+        ).Change
+        @($unconfigured.Keys) | Should -Not -Contain 'IPSettings'
+        $result.Errors.Count | Should -Be 0
+    }
     It 'exports a static address placeholder that New answer file.ps1 lists' {
         Mock Get-NetIPInterface {
             [pscustomobject]@{ Dhcp = 'Disabled' }

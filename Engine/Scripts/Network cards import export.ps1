@@ -717,8 +717,13 @@ function Get-IPv4SettingsHC {
     if (-not $State) {
         return $null
     }
+    # Neither DHCP nor an address, such as a card that was never set up:
+    # restoring that is not possible, so the restore leaves the card alone
+    if (-not $State.Dhcp -and -not $State.Addresses.Count) {
+        return $null
+    }
     $settings = [ordered]@{}
-    if ($state.Dhcp -or -not $state.Addresses.Count) {
+    if ($state.Dhcp) {
         $settings.Dhcp = $true
     }
     else {

@@ -73,6 +73,33 @@ Describe 'Account policy' {
             "'(not set)' to '15'"
         )
     }
+    It 'writes never and until-unlocked as -1, the way secedit writes them' {
+        $fakePolicy.LockoutBadCount = 5
+        $fakePolicy.LockoutDuration = 30
+        $data = [pscustomobject]@{
+            MaximumPasswordAgeDays = 0
+            LockoutDurationMinutes = 0
+        }
+
+        $result = & $scriptPath -Action Import -Data $data -RootFolder (
+            $TestDrive
+        )
+
+        $result.Errors.Count |
+            Should -Be 0 -Because ($result.Errors -join '; ')
+        Should -Invoke Set-SecurityPolicyHC -Times 1 -Exactly -ParameterFilter {
+            $Values.MaximumPasswordAge -eq -1 -and
+            $Values.LockoutDuration -eq -1
+        }
+
+        # Reading it back as 0 is already correct: nothing is written again
+        $result = & $scriptPath -Action Import -Data $data -RootFolder (
+            $TestDrive
+        )
+
+        $result.Messages | Should -Be @('Account policy is already correct')
+        Should -Invoke Set-SecurityPolicyHC -Times 1 -Exactly
+    }
     It 'reports a setting that Windows did not change' {
         Mock Set-SecurityPolicyHC {}
         $data = [pscustomobject]@{ MaximumPasswordAgeDays = 0 }

@@ -123,6 +123,17 @@ function ConvertFrom-PolicyValueHC {
     $Value
 }
 
+function ConvertTo-PolicyValueHC {
+    # The other way round: 'never' (maximum password age) and 'until an
+    # administrator unlocks' (lockout duration) are 0 in the configuration,
+    # and -1 is how secedit itself writes them
+    param($Setting, $Value)
+    if ($Setting.Name -in @('MaximumPasswordAgeDays', 'LockoutDurationMinutes')) {
+        if ([int]$Value -eq 0) { return -1 }
+    }
+    [int]$Value
+}
+
 $exportData = $null
 $messages = New-Object 'System.Collections.Generic.List[string]'
 $errors = New-Object 'System.Collections.Generic.List[string]'
@@ -162,7 +173,7 @@ try {
             if ($null -eq $old -or
                 (ConvertFrom-PolicyValueHC $setting $old) -ne $value
             ) {
-                $changes[$setting.Policy] = [int]$value
+                $changes[$setting.Policy] = ConvertTo-PolicyValueHC $setting $value
             }
         }
 

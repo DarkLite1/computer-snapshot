@@ -134,6 +134,42 @@ function Get-PropertyNameHC {
     if ($Name -eq '') { '(default)' } else { $Name }
 }
 
+function Remove-RegistryValueHC {
+    # Remove-ItemProperty cannot remove the (Default) value, so that one is
+    # deleted through the key itself
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [AllowEmptyString()][string]$Name
+    )
+
+    if ($Name -ne '') {
+        Remove-ItemProperty -LiteralPath $Path -Name $Name
+        return
+    }
+
+    $hives = @{
+        HKEY_CLASSES_ROOT   = 'ClassesRoot'
+        HKEY_CURRENT_USER   = 'CurrentUser'
+        HKEY_LOCAL_MACHINE  = 'LocalMachine'
+        HKEY_USERS          = 'Users'
+        HKEY_CURRENT_CONFIG = 'CurrentConfig'
+    }
+    $item = Get-Item -LiteralPath $Path
+    $hiveName, $subKeyPath = $item.Name.Split('\', 2)
+    $item.Dispose()
+
+    $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+        [Microsoft.Win32.RegistryHive]$hives[$hiveName],
+        [Microsoft.Win32.RegistryView]::Default
+    )
+    try {
+        $key = $baseKey.OpenSubKey($subKeyPath, $true)
+        try { $key.DeleteValue('') }
+        finally { $key.Dispose() }
+    }
+    finally { $baseKey.Dispose() }
+}
+
 function Invoke-RegistryEntryHC {
     # Apply one entry; returns the message, throws on failure
     param(
@@ -197,11 +233,7 @@ function Invoke-RegistryEntryHC {
             if (-not $state.ValueExists) {
                 return "$label does not exist, nothing to remove"
             }
-            $params = @{
-                LiteralPath = $Path
-                Name        = Get-PropertyNameHC $name
-            }
-            Remove-ItemProperty @params
+            Remove-RegistryValueHC -Path $Path -Name $name
             return (
                 "Removed registry value '$displayName' " +
                 "from '$($Entry.Path)'"
@@ -246,11 +278,7 @@ function Invoke-RegistryEntryHC {
                 }
             }
             foreach ($valueName in $state.ValueNames) {
-                $params = @{
-                    LiteralPath = $Path
-                    Name        = Get-PropertyNameHC $valueName
-                }
-                Remove-ItemProperty @params
+                Remove-RegistryValueHC -Path $Path -Name $valueName
             }
 
             if ($action -eq 'ClearKey') {

@@ -399,6 +399,41 @@ Describe 'Registry keys on the real registry' {
         (Get-Item -LiteralPath $testKey).GetValueNames() |
         Should -Not -Contain 'Old'
     }
+    It 'removes the (Default) value with RemoveValue, ClearValues and ClearKey' {
+        $setDefault = {
+            $params = @{
+                LiteralPath  = $testKey
+                Name         = '(default)'
+                Value        = 'x'
+                PropertyType = 'String'
+            }
+            $null = New-ItemProperty @params
+        }
+
+        & $setDefault
+        $result = Invoke-EntryHC @(
+            [pscustomobject]@{
+                Action = 'RemoveValue'
+                Path   = $testKey
+                Name   = ''
+            }
+        )
+        $result.Errors.Count | Should -Be 0 -Because ($result.Errors -join '; ')
+        $result.Messages[0] | Should -BeLike "Removed registry value '(Default)'*"
+        @((Get-Item -LiteralPath $testKey).GetValueNames()).Count | Should -Be 0
+
+        foreach ($action in 'ClearValues', 'ClearKey') {
+            & $setDefault
+            $null = New-ItemProperty -LiteralPath $testKey -Name 'Other' -Value 'y'
+            $result = Invoke-EntryHC @(
+                [pscustomobject]@{ Action = $action; Path = $testKey }
+            )
+            $result.Errors.Count |
+                Should -Be 0 -Because "${action}: $($result.Errors -join '; ')"
+            @((Get-Item -LiteralPath $testKey).GetValueNames()).Count |
+                Should -Be 0 -Because $action
+        }
+    }
     It 'clears values only, values and subkeys, or removes the key' {
         $null = New-ItemProperty -LiteralPath $testKey -Name 'Value' -Value 'x'
         $null = New-Item -Path "$testKey\Sub" -Force

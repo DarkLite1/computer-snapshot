@@ -53,8 +53,11 @@ function Get-RestoreInputFieldsHC {
             $Data,
             '\{\{(?:input|password|ipv4|prefix|number):'
         )
+        # A mistyped kind or case, such as {{Input:Site}}, would otherwise
+        # be left in the text unnoticed
+        $shaped = [regex]::Matches($Data, '\{\{[A-Za-z]\w*:')
 
-        if (-not $started.Count) {
+        if (-not $shaped.Count) {
             if ($Data.StartsWith('{{')) {
                 throw $incomplete
             }
@@ -62,7 +65,10 @@ function Get-RestoreInputFieldsHC {
             return
         }
 
-        if ($started.Count -ne $complete.Count) {
+        if (
+            $started.Count -ne $shaped.Count -or
+            $started.Count -ne $complete.Count
+        ) {
             throw $incomplete
         }
 

@@ -338,6 +338,28 @@ Describe 'Answer file reading and resolution' {
     }
 }
 
+Describe 'Placeholders inside text' {
+    It 'refuses a mistyped kind or case inside text, like a whole value' -ForEach @(
+        @{ Text = 'Kiosk {{Input:Site}}' }
+        @{ Text = 'Kiosk {{inptu:Site}} and {{input:Room}}' }
+        @{ Text = '{{Input:Site}}' }
+    ) {
+        { Get-RestoreInputFieldsHC -Data @{ Name = $Text } } |
+            Should -Throw '*use a complete*'
+    }
+    It 'leaves text that only looks similar alone' {
+        $fields = @(
+            Get-RestoreInputFieldsHC -Data @{
+                A = 'Use {{ input }} or {{1:2}} here'
+                B = 'Kiosk {{input:Site}}'
+            }
+        )
+
+        $fields.Count | Should -Be 1
+        $fields[0].Path | Should -Be 'Items.B'
+    }
+}
+
 Describe 'Secret redaction in text' {
     It 'redacts a URL encoded secret written with lowercase hex digits' {
         $protectParams = @{

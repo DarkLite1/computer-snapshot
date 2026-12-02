@@ -59,6 +59,38 @@ Describe 'Firewall rules import errors' {
             -not $PesterBoundParameters.ContainsKey('InterfaceType')
         }
     }
+    It 'creates a rule enabled unless the configuration disables it' {
+        $data = @(
+            [pscustomobject]@{
+                Name = 'Missing'; DisplayName = 'Missing'; Direction = 'Inbound'
+            }
+            [pscustomobject]@{
+                Name = 'Off'; DisplayName = 'Off'; Direction = 'Inbound'
+                Enabled = $false
+            }
+            [pscustomobject]@{
+                Name = 'On'; DisplayName = 'On'; Direction = 'Inbound'
+                Enabled = $true
+            }
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        Should -Invoke New-NetFirewallRule -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'Missing' -and
+            -not $PesterBoundParameters.ContainsKey('Enabled')
+        }
+        Should -Invoke New-NetFirewallRule -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'Off' -and $Enabled -eq 'false'
+        }
+        Should -Invoke New-NetFirewallRule -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'On' -and $Enabled -eq 'true'
+        }
+    }
     It 'replaces an existing rule only after the new rule was created' {
         $data = @(
             [pscustomobject]@{

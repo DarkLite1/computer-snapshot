@@ -360,8 +360,13 @@ Function Import-FirewallRulesHC {
                 Description         = $rule.Description
                 Group               = $rule.Group
                 Enabled             = if (
-                    ConvertTo-BooleanHC $rule.Enabled
+                    $null -eq $rule.Enabled -or
+                    ($rule.Enabled -is [string] -and $rule.Enabled -eq '')
                 ) {
+                    # Missing: the Windows default, an enabled rule
+                    $null
+                }
+                elseif (ConvertTo-BooleanHC $rule.Enabled) {
                     # only accepts a string not a boolean
                     'true'
                 }

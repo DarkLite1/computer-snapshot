@@ -433,7 +433,7 @@ function Test-EmptySectionHC {
         ).Count -eq 0
     }
 
-    if ($Data -is [array]) {
+    if ($Data -is [System.Collections.ICollection]) {
         return $Data.Count -eq 0
     }
 

@@ -287,6 +287,17 @@ Describe 'Get-ExportTaskFolderHC' {
     }
 }
 
+Describe 'Test-EmptySectionHC' {
+    It 'treats an empty list like an empty array' {
+        $list = New-Object 'System.Collections.Generic.List[object]'
+
+        Test-EmptySectionHC $list | Should -BeTrue
+        Test-EmptySectionHC @() | Should -BeTrue
+        $list.Add('x')
+        Test-EmptySectionHC $list | Should -BeFalse
+    }
+}
+
 Describe 'Test-HostsIPAddressHC' {
     It 'accepts plain addresses and rejects a bracketed IPv6 address' {
         Test-HostsIPAddressHC '10.0.0.1' | Should -BeTrue

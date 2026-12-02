@@ -848,6 +848,16 @@ Describe 'Version 2 configuration' {
         $problems -join "`n" | Should -Match 'FolderPaths\[1\]: expected a'
         $problems -join "`n" | Should -Match 'FolderPaths\[2\]: expected a'
     }
+    It 'reports script Arguments that are not an object' {
+        'x' | Set-Content -LiteralPath (Join-Path $TestDrive 'run.ps1')
+        foreach ($arguments in @('-Name a', 5, @('a'), $false)) {
+            $configuration.Items.StartCustomScriptsBefore = @(
+                @{ Path = 'run.ps1'; Arguments = $arguments }
+            )
+            @(Test-ConfigurationHC $configuration $TestDrive) |
+                Should -Match 'Arguments' -Because "$arguments"
+        }
+    }
     It 'reports three independent problems together' {
         $configuration.SchemaVersion = 1
         $configuration.Items.Unknown = @{}

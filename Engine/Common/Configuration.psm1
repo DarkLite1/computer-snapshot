@@ -844,15 +844,6 @@ function Test-ConfigurationHC {
                         Property = "[$index].Path"
                         Leaf     = $true
                     })
-
-                    if (
-                        $data[$index].Arguments -and
-                        -not (Test-ObjectHC $data[$index].Arguments)
-                    ) {
-                        $problems.Add(
-                            "${location}[$index].Arguments: expected an object"
-                        )
-                    }
                 }
             }
             'RegistryKeys' {

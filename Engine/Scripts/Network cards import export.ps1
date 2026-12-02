@@ -868,8 +868,13 @@ if ($Action -eq 'Export') {
         # The category is an enum; a card without a connection profile,
         # such as a disconnected one, has none and exports '' (unchanged)
         $networkCategory = ''
+        # DomainAuthenticated is set by Windows and cannot be set back
         foreach ($connectionProfile in @($profilesByIndex[$index])) {
-            if ($null -ne $connectionProfile.NetworkCategory) {
+            if (
+                $null -ne $connectionProfile.NetworkCategory -and
+                [string]$connectionProfile.NetworkCategory -ne
+                'DomainAuthenticated'
+            ) {
                 $networkCategory = [String]$connectionProfile.NetworkCategory
                 break
             }
@@ -1042,7 +1047,20 @@ else {
             #endregion
 
             #region Set network category
-            if ($change.NetworkCategory) {
+            if ($change.NetworkCategory -eq 'DomainAuthenticated') {
+                # Only Windows sets this category, Set-NetConnectionProfile
+                # refuses it
+                Write-Verbose (
+                    "Network card $($label): skip network category " +
+                    'DomainAuthenticated'
+                )
+                $messages.Add(
+                    "Network card ${label}: the network category " +
+                    "'DomainAuthenticated' cannot be set and was skipped"
+                )
+                $changes++
+            }
+            elseif ($change.NetworkCategory) {
                 $adapterProfiles = @(
                     $profilesByIndex[[int]$adapter.InterfaceIndex] |
                     Where-Object { $_ }

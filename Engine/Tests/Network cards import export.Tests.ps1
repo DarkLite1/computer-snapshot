@@ -90,6 +90,20 @@ Describe 'Network profile restoration' {
             $InterfaceIndex -eq 1
         } -Times 1 -Exactly
     }
+    It 'skips the DomainAuthenticated category with a message' {
+        $data[0].Change.NetworkCategory = 'DomainAuthenticated'
+
+        $importParams = @{
+            Action     = 'Import'
+            Data       = $data
+            RootFolder = $TestDrive
+        }
+        $result = . $scriptPath @importParams
+
+        $result.Errors.Count | Should -Be 0
+        Should -Invoke Set-NetConnectionProfile -Times 0 -Exactly
+        $result.Messages -join ';' | Should -Match 'DomainAuthenticated'
+    }
     It 'does not reapply an already correct category' {
         $data[0].Change.NetworkCategory = 'Public'
 
@@ -1361,6 +1375,19 @@ Describe 'Finding the card and IPv4 settings' {
         $ethernet.NetworkCategory | Should -Be 'Monday'
         $wifi.NetworkCategory | Should -BeOfType [string]
         $wifi.NetworkCategory | Should -Be ''
+    }
+    It 'does not export the DomainAuthenticated category' {
+        Mock Get-NetConnectionProfile {
+            [pscustomobject]@{
+                InterfaceAlias  = 'Ethernet'
+                InterfaceIndex  = 7
+                NetworkCategory = 'DomainAuthenticated'
+            }
+        }
+
+        $result = . $scriptPath -Action Export -RootFolder $TestDrive
+
+        @($result.Data.Change)[0].NetworkCategory | Should -Be ''
     }
 }
 

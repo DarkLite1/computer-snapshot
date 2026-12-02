@@ -316,6 +316,27 @@ Describe 'Answer file reading and resolution' {
         $data.Minutes | Should -Be 15
         $data.Name | Should -BeExactly 'Kiosk 7'
     }
+    It 'fails an unattended restore before any item when a source is missing' {
+        $data = @{
+            CopyFilesFolders = @(
+                @{
+                    From             = 'missing-template.txt'
+                    To               = 'C:\Example\template.txt'
+                    FillPlaceholders = $true
+                }
+            )
+        }
+        $params = @{
+            Items      = $data
+            Unattended = $true
+            ReadValues = { throw 'Unexpected prompt' }
+        }
+
+        { Resolve-RestoreInputHC @params -RootFolder $TestDrive } |
+            Should -Throw '*Cannot discover file placeholders*'
+        { Resolve-RestoreInputHC @params } |
+            Should -Throw '*needs a RootFolder*'
+    }
     It 'rejects invalid document shapes, keys and malformed JSON' -ForEach @(
         @{ Json = '[]' }
         @{ Json = '{"Answers":[]}' }

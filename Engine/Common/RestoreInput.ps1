@@ -1627,8 +1627,26 @@ function Resolve-RestoreInputHC {
     $fields = @(Get-RestoreInputFieldsHC -Data $Items)
 
     if ($RootFolder) {
-        $fields += @(
-            Get-FileInputFieldsHC -Items $Items -RootFolder $RootFolder
+        $fileParams = @{
+            Items      = $Items
+            RootFolder = $RootFolder
+        }
+        # Nobody can fix a missing source once an unattended restore started
+        if ($Unattended) {
+            $fileParams['RequireSources'] = $true
+        }
+        $fields += @(Get-FileInputFieldsHC @fileParams)
+    }
+    elseif (
+        $Unattended -and
+        @(
+            $Items.CopyFilesFolders |
+            Where-Object { $null -ne $_ -and $_.FillPlaceholders -eq $true }
+        ).Count
+    ) {
+        throw (
+            'Unattended restore needs a RootFolder to find the ' +
+            'placeholders in the files to fill in. No items executed.'
         )
     }
 

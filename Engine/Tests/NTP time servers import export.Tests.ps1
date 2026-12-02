@@ -76,6 +76,21 @@ Describe 'NTP peer capture' {
         $result.Data.TimeServerNames | Should -Be @('server1')
         Should -Invoke w32tm -Times 0 -Exactly
     }
+    It 'exports whether the computer is announced as a reliable time source' {
+        Mock Get-ItemProperty {
+            [pscustomobject]@{ AnnounceFlags = 5 }
+        } -ParameterFilter { $LiteralPath -like '*\W32Time\Config' }
+
+        $result = . $scriptPath -Action Export -RootFolder $TestDrive
+        $result.Data.Reliable | Should -BeTrue
+
+        Mock Get-ItemProperty {
+            [pscustomobject]@{ AnnounceFlags = 10 }
+        } -ParameterFilter { $LiteralPath -like '*\W32Time\Config' }
+
+        $result = . $scriptPath -Action Export -RootFolder $TestDrive
+        $result.Data.Reliable | Should -BeFalse
+    }
     It 'fails export when time-service settings cannot be read' {
         Mock Get-ItemProperty { throw 'Registry unavailable' }
 

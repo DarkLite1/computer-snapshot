@@ -61,9 +61,18 @@ Function Get-TimeServerHC {
         Where-Object { $_ } |
         ForEach-Object { ($_ -split ',', 2)[0] }
     }
+    $configKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Config'
+    # Always reliable (4) is what w32tm /reliable:YES sets; 8 is automatic
+    $announceFlags = try {
+        (Get-ItemProperty -LiteralPath $configKey -Name AnnounceFlags `
+            -ErrorAction Stop).AnnounceFlags
+    }
+    catch { $null }
     [pscustomobject]@{
         Type       = $parameters.Type
         TimeServer = @($servers)
+        Reliable   = $null -ne $announceFlags -and
+            (([int]$announceFlags -band 4) -ne 0)
     }
 }
 
@@ -120,6 +129,7 @@ if ($Action -eq 'Export') {
                 Where-Object { $_ } |
                 ForEach-Object { $_.Trim() }
             )
+            Reliable           = [bool]$timeServers.Reliable
         }
         $messages.Insert(0, 'Exported NTP time servers')
         if ($timeServers.Type -notin @('NT5DS', 'NTP')) {

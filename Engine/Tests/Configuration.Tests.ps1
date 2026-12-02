@@ -693,6 +693,24 @@ Describe 'Version 2 configuration' {
         Test-ConfigurationHC $loaded $TestDrive |
             Should -Match 'nested section references'
     }
+    It 'validates the XML in the XmlFile of a scheduled task' {
+        $task = [ordered]@{
+            TaskName = 'Example'
+            TaskPath = '\HC\'
+            Enabled  = $true
+            XmlFile  = 'task.xml'
+        }
+        $configuration.Items = [ordered]@{ ScheduledTasks = @($task) }
+        $xmlPath = Join-Path $TestDrive 'task.xml'
+
+        '<Task><unclosed></Task>' | Set-Content -LiteralPath $xmlPath
+        @(Test-ConfigurationHC $configuration $TestDrive) |
+            Should -Match 'ScheduledTasks\[0\]\.XmlFile: invalid XML'
+
+        '<Task></Task>' | Set-Content -LiteralPath $xmlPath
+        @(Test-ConfigurationHC $configuration $TestDrive).Count |
+            Should -Be 0
+    }
     It 'reports a missing reference' {
         $configuration.Items.UserAccounts = 'missing.json'
         @(Test-ConfigurationHC $configuration $TestDrive) |

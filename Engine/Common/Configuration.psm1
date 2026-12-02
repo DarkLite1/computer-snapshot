@@ -865,11 +865,36 @@ function Test-ConfigurationHC {
                         )
                     }
 
-                    try {
-                        $null = [xml]$data[$index].Xml
+                    # A missing XmlFile is reported by the asset check below
+                    $xmlText = $data[$index].Xml
+
+                    if ($xmlProperty -eq 'XmlFile') {
+                        $xmlText = $null
+                        $xmlPath = $null
+
+                        if ($data[$index].XmlFile -is [string]) {
+                            $xmlPath = Resolve-RootPathHC `
+                                $data[$index].XmlFile $RootFolder
+                        }
+
+                        if (
+                            $xmlPath -and
+                            (Test-Path -LiteralPath $xmlPath -PathType Leaf)
+                        ) {
+                            $xmlText = Get-Content -LiteralPath $xmlPath -Raw
+                        }
                     }
-                    catch {
-                        $problems.Add("${location}[$index].Xml: invalid XML")
+
+                    if ($xmlText) {
+                        try {
+                            $null = [xml]$xmlText
+                        }
+                        catch {
+                            $problems.Add(
+                                "${location}[$index].${xmlProperty}: " +
+                                'invalid XML'
+                            )
+                        }
                     }
 
                     if (

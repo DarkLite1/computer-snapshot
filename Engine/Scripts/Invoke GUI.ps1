@@ -2607,6 +2607,8 @@ function New-RestoreWizardHC {
         $label.Text = $Text
         $label.Font = $smallFont
         $label.AutoSize = $true
+        # Texts such as a file name with '&' are shown as written
+        $label.UseMnemonic = $false
         $label.Dock = 'Fill'
         $label.Margin = New-Object Windows.Forms.Padding 0, 0, 0, 12
 

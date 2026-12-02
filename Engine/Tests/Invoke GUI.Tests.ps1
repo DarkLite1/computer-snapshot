@@ -1988,6 +1988,13 @@ Describe 'Restore wizard' {
         }
         "$root\Answers\Kiosk\.json" | Should -Not -Exist
     }
+    It 'shows the guidance labels without mnemonics' {
+        & $chooseConfiguration 'Prompted'
+        $next.PerformClick()
+
+        (& $find 'AnswerFileStatus').UseMnemonic | Should -BeFalse
+        (& $find 'AnswerGridSummary').UseMnemonic | Should -BeFalse
+    }
     It 'leaves no new folder behind when the answer file cannot be created' {
         Mock New-RestoreAnswerFileHC { throw 'Template failed' }
         & $chooseConfiguration 'Prompted'

@@ -288,6 +288,27 @@ Describe 'Software import' {
                 'failed with exit code 1603, success exit codes are 0, 1')
         )
     }
+    It 'does not run the installer when SuccessExitCodes does not fit 32 bits' {
+        $data = [pscustomobject]@{
+            Install = @(
+                [pscustomobject]@{
+                    ExecutablePath   = 'Software\ok.exe'
+                    SuccessExitCodes = @(3000000000)
+                }
+            )
+        }
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count | Should -Be 1
+        $result[0].Errors[0] | Should -BeLike (
+            "Failed to install 'Software\ok.exe': SuccessExitCodes must be " +
+            'whole numbers that fit 32 bits*'
+        )
+        Should -Invoke Start-Process -Times 0 -Exactly
+    }
     It 'gives uninstallers and installers TimeoutMinutes, by default 15' {
         $data = [pscustomobject]@{
             Remove  = @(

@@ -766,6 +766,25 @@ else {
                 if (-not $isFile) {
                     throw "the file '$executablePath' does not exist"
                 }
+                # Validate before the installer runs
+                try {
+                    $successExitCodes = @(
+                        $application.SuccessExitCodes |
+                        Where-Object { $null -ne $_ } |
+                        ForEach-Object { [int]$_ }
+                    )
+                }
+                catch {
+                    throw (
+                        'SuccessExitCodes must be whole numbers that fit ' +
+                        "32 bits: $($_.Exception.Message)"
+                    )
+                }
+
+                if (-not $successExitCodes.Count) {
+                    $successExitCodes = @(0)
+                }
+
                 Write-Verbose "Install executable '$executablePath'"
                 $startParams = @{
                     FilePath    = $executablePath
@@ -791,16 +810,6 @@ else {
                     StartedBy = 'installer'
                 }
                 $leftRunning = Get-LeftRunningTextHC @leftRunningParams
-                $successExitCodes = @(
-                    $application.SuccessExitCodes |
-                    Where-Object { $null -ne $_ } |
-                    ForEach-Object { [int]$_ }
-                )
-
-                if (-not $successExitCodes.Count) {
-                    $successExitCodes = @(0)
-                }
-
                 $resultParams = @{
                     ExitCode         = $exitCode
                     What             = 'the installation'

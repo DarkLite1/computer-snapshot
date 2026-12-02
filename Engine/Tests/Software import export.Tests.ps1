@@ -620,6 +620,56 @@ Describe 'Software removal by pattern' {
             $UninstallString -eq 'C:\Tool2\uninst.exe /S'
         }
     }
+    It ('rewrites msiexec /package to /X, accepts /passive as quiet and ' +
+        'uses the quiet command with UninstallArguments') {
+        $fakeApplications.Clear()
+        foreach ($fake in @(
+                , @('Pkg App', 'msiexec /package {BBBB}', $null)
+                , @('Passive App', 'MsiExec.exe /X{CCCC} /passive', $null)
+                , @('Quiet Only', $null, 'C:\Quiet\uninst.exe /quiet')
+            )) {
+            $fakeApplications.Add(
+                [pscustomobject]@{
+                    DisplayName          = $fake[0]
+                    UninstallString      = $fake[1]
+                    QuietUninstallString = $fake[2]
+                    User                 = $null
+                }
+            )
+        }
+        Mock Remove-ApplicationHC {
+            $null = $fakeApplications.RemoveAll(
+                { param($a) $a.DisplayName -eq $ApplicationName }
+            )
+            New-FakeProcessResultHC 0
+        }
+        $data = [pscustomobject]@{
+            Remove = @(
+                [pscustomobject]@{ DisplayName = 'Pkg App' }
+                [pscustomobject]@{ DisplayName = 'Passive App' }
+                [pscustomobject]@{
+                    DisplayName        = 'Quiet Only'
+                    UninstallArguments = '/S'
+                }
+            )
+        }
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        Should -Invoke Remove-ApplicationHC -Times 1 -Exactly -ParameterFilter {
+            $UninstallString -eq 'msiexec /X{BBBB} /qn /norestart'
+        }
+        Should -Invoke Remove-ApplicationHC -Times 1 -Exactly -ParameterFilter {
+            $UninstallString -eq 'MsiExec.exe /X{CCCC} /passive /norestart'
+        }
+        Should -Invoke Remove-ApplicationHC -Times 1 -Exactly -ParameterFilter {
+            $UninstallString -eq 'C:\Quiet\uninst.exe /quiet /S'
+        }
+    }
     It ('runs UninstallCommand once for all matches and accepts its ' +
         'SuccessExitCodes') {
         Mock Remove-ApplicationHC {

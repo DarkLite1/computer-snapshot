@@ -443,18 +443,24 @@ function Get-UninstallCommandHC {
     )
     $command = [string]$Application.UninstallString
     $isMsi = $command -match '(?i)^\s*"?([^"]*\\)?msiexec(\.exe)?"?\s'
+    # MsiExec /I (or /package) installs or repairs; /X uninstalls
+    $installSwitch = '(?i)\s/(I|package)\s*(\{)'
     if ($Arguments) {
-        if (-not $command) { return $null }
-        # MsiExec /I installs or repairs; /X uninstalls
-        if ($isMsi) { $command = $command -replace '(?i)\s/I\s*(\{)', ' /X$1' }
+        if (-not $command) {
+            if ($Application.QuietUninstallString) {
+                return "$($Application.QuietUninstallString) $Arguments"
+            }
+            return $null
+        }
+        if ($isMsi) { $command = $command -replace $installSwitch, ' /X$2' }
         return "$command $Arguments"
     }
     if ($Application.QuietUninstallString) {
         return $Application.QuietUninstallString
     }
     if ($isMsi) {
-        $command = $command -replace '(?i)\s/I\s*(\{)', ' /X$1'
-        if ($command -notmatch '(?i)\s/q') { $command += ' /qn' }
+        $command = $command -replace $installSwitch, ' /X$2'
+        if ($command -notmatch '(?i)\s/(q|passive)') { $command += ' /qn' }
         if ($command -notmatch '(?i)/norestart') { $command += ' /norestart' }
     }
     $command

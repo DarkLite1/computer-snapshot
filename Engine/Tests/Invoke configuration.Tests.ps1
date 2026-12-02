@@ -491,4 +491,80 @@ Describe 'Configuration launcher' {
         }
         Should -Invoke Start-Process -Times 0 -Exactly
     }
+    It 'sets a failing exit code when the restore reports a failed section' {
+        Mock Invoke-ScriptHC { [pscustomobject]@{ Success = $false } }
+        $global:LASTEXITCODE = 0
+
+        $testParams = @{
+            ConfigurationFile = $testConfigurationFile
+            StartScript       = $testStartScript
+            SkipConfirmation  = $true
+        }
+        $null = . $testScript @testParams
+
+        $global:LASTEXITCODE | Should -Be 1
+    }
+    It 'leaves the exit code alone when every section succeeded' {
+        Mock Invoke-ScriptHC { [pscustomobject]@{ Success = $true } }
+        $global:LASTEXITCODE = 0
+
+        $testParams = @{
+            ConfigurationFile = $testConfigurationFile
+            StartScript       = $testStartScript
+            SkipConfirmation  = $true
+        }
+        $null = . $testScript @testParams
+
+        $global:LASTEXITCODE | Should -Be 0
+    }
+}
+
+Describe 'Exit code of the scripts run as a process' {
+    BeforeEach {
+        $folder = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -Path $folder -ItemType Directory
+        $configurationFile = Join-Path $folder 'Example.json'
+        # A folder that cannot be created, so the section fails
+        $document = @{
+            SchemaVersion = 3
+            Settings      = @{
+                RunElevated         = $false
+                OpenReportInBrowser = $false
+            }
+            Items         = @{
+                CreateFolders = @{ FolderPaths = @('C:\<>|invalid') }
+            }
+        }
+        $document | ConvertTo-Json -Depth 20 |
+            Set-Content -LiteralPath $configurationFile -Encoding UTF8
+    }
+    It 'exits with 1 when Invoke scripts restores a section that fails' {
+        $null = powershell.exe -NoProfile -NonInteractive -File $testStartScript `
+            -Action RestoreSnapshot -ConfigurationFile $configurationFile `
+            -ReportsFolder (Join-Path $folder 'Log') 2>&1
+
+        $LASTEXITCODE | Should -Be 1
+    }
+    It 'exits with 0 when Invoke scripts restores an empty section' {
+        $document.Items.CreateFolders = @{ FolderPaths = @() }
+        $document | ConvertTo-Json -Depth 20 |
+            Set-Content -LiteralPath $configurationFile -Encoding UTF8
+
+        $null = powershell.exe -NoProfile -NonInteractive -File $testStartScript `
+            -Action RestoreSnapshot -ConfigurationFile $configurationFile `
+            -ReportsFolder (Join-Path $folder 'Log') 2>&1
+
+        $LASTEXITCODE | Should -Be 0
+    }
+    It 'exits with 1 when Invoke configuration restores a section that fails' {
+        $stub = Join-Path $folder 'Stub.ps1'
+        'param($Action, $ConfigurationFile); [pscustomobject]@{ Success = $false }' |
+            Set-Content -LiteralPath $stub
+
+        $null = powershell.exe -NoProfile -NonInteractive -File $testScript `
+            -ConfigurationFile $configurationFile -StartScript $stub `
+            -SkipConfirmation 2>&1
+
+        $LASTEXITCODE | Should -Be 1
+    }
 }

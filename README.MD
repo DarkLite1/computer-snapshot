@@ -298,6 +298,8 @@ For shortcuts, scripts and deployment tools. Open PowerShell in the root folder.
 
 Useful restore options: `-RebootComputer $true`, `-RestartDelaySeconds 30` and `-OpenReportInBrowser $false` override the configuration's settings for one run.
 
+The scripts end with exit code `0` when every section succeeded and `1` when a section failed or the run could not start, so a deployment tool or batch file can check `$LASTEXITCODE` or `%ERRORLEVEL%`.
+
 > 🔗 **One-click restore:** see the shortcuts in `Configurations\Examples`, such as `Restore PC1 Immediately.lnk`. Copy one and change the file name to make your own.
 
 ---

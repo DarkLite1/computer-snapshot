@@ -34,6 +34,10 @@
     Skip confirmation, fail on missing answers, do not open the report
     browser, and fail without administrator rights instead of requesting
     UAC. Requires an explicit ConfigurationFile.
+.NOTES
+    The exit code is 0 when every section succeeded and 1 when a section
+    failed or the restore could not start. Dot-sourced, the script sets
+    $LASTEXITCODE instead of closing the session.
 #>
 [CmdletBinding()]
 param(
@@ -52,6 +56,7 @@ param(
     [int[]]$SkipSoftwareInstall,
     [switch]$Unattended
 )
+$isDotSourced = $MyInvocation.InvocationName -eq '.'
 Import-Module "$PSScriptRoot\..\Common\Configuration.psm1" -Force
 . "$PSScriptRoot\..\Common\Section.ps1"
 . "$PSScriptRoot\..\Common\RestoreInput.ps1"
@@ -59,6 +64,13 @@ Import-Module "$PSScriptRoot\..\Common\Configuration.psm1" -Force
 function Invoke-ScriptHC {
     param([string]$Path, [hashtable]$Arguments)
     & $Path @Arguments
+}
+
+function Set-ExitCodeHC {
+    param([int]$Code)
+    $global:LASTEXITCODE = $Code
+    # Dot-sourcing must not close the session of the caller
+    if (-not $isDotSourced) { exit $Code }
 }
 
 $rootFolder = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -198,4 +210,8 @@ foreach ($setting in $settings) {
     }
 }
 Write-Verbose "Start script '$StartScript'"
-Invoke-ScriptHC -Path $StartScript -Arguments $arguments
+$result = Invoke-ScriptHC -Path $StartScript -Arguments $arguments
+$result
+if (@($result | Where-Object { $_ -and $_.Success -eq $false }).Count) {
+    Set-ExitCodeHC 1
+}

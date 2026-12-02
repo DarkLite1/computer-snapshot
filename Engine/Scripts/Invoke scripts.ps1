@@ -40,6 +40,10 @@
     without administrator rights instead of requesting UAC.
 .PARAMETER Script
     Item-to-script map; intended for testing and controlled customization.
+.NOTES
+    The exit code is 0 when every section succeeded and 1 when a section
+    failed or the run could not start. Dot-sourced, the script sets
+    $LASTEXITCODE instead of closing the session.
 #>
 [CmdletBinding()]
 param(
@@ -111,4 +115,10 @@ foreach ($setting in $optionalSettings) {
 }
 
 Write-Verbose "$Action with configuration '$ConfigurationFile'"
-Invoke-ComputerSnapshotHC @arguments
+$result = Invoke-ComputerSnapshotHC @arguments
+$result
+if (-not $result.Success) {
+    # Dot-sourcing must not close the session of the caller
+    $global:LASTEXITCODE = 1
+    if ($MyInvocation.InvocationName -ne '.') { exit 1 }
+}

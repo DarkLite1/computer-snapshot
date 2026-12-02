@@ -12,6 +12,24 @@ Describe 'Dell driver update example' {
         ) | ConvertFrom-Json
     }
     BeforeEach {
+        # The runner uses its own runspace, which Pester mocks cannot reach
+        function Invoke-CustomScriptHC {
+            param($Path, $Arguments, $WorkingFolder, $TimeoutSeconds)
+        }
+        Mock Invoke-CustomScriptHC {
+            $global:LASTEXITCODE = 0
+            $failure = $null
+            $output = @()
+            try { $output = @(& $Path @Arguments *>&1) }
+            catch { $failure = $_.Exception.Message }
+            [pscustomobject]@{
+                Output   = $output
+                ExitCode = [int]$global:LASTEXITCODE
+                TimedOut = $false
+                Stopped  = $true
+                Failure  = $failure
+            }
+        }
         Mock Test-Path { $true }
         Mock New-Item {}
         Mock Start-Process { [pscustomobject]@{ ExitCode = 0 } }

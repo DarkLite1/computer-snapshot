@@ -51,6 +51,22 @@ function Get-CurrentUserSidHC {
     }
 }
 
+function Test-PasswordNeverExpiresHC {
+    # The 'password never expires' flag of a local account: $true, $false, or
+    # $null when it cannot be read. Get-LocalUser has no such property, and
+    # its PasswordExpires is also empty for a password that was never set.
+    param([Parameter(Mandatory)][string]$Name)
+
+    try {
+        $user = [ADSI]"WinNT://$env:COMPUTERNAME/$Name,user"
+        $flags = [int]$user.Properties['UserFlags'].Value
+        [bool]($flags -band 0x10000)
+    }
+    catch {
+        $null
+    }
+}
+
 function Assert-NotLastAdministratorHC {
     # Throws when the local account with Sid is the only enabled member of
     # the local Administrators group. Other enabled local accounts, domain
@@ -166,9 +182,26 @@ if ($Action -eq 'Export') {
         }
     }
 
+    $passwordExpires = @{
+        Name       = 'PasswordExpires'
+        Expression = {
+            # No date also means a password that was never set, so the flag
+            # decides: expiring without a known date is exported as true
+            if ($_.PasswordExpires) {
+                $_.PasswordExpires
+            }
+            elseif ((Test-PasswordNeverExpiresHC -Name $_.Name) -eq $false) {
+                $true
+            }
+            else {
+                $null
+            }
+        }
+    }
+
     $exportData = @(
         $users | Select-Object Name, FullName, Description, Enabled,
-        PasswordExpires, UserMayChangePassword, $password
+        $passwordExpires, UserMayChangePassword, $password
     )
     #endregion
     $messages.Insert(

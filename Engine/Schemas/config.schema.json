@@ -904,7 +904,7 @@
           },
           "PasswordExpires": {
             "type": ["string", "null", "boolean"],
-            "description": "Existing password expiry value; null means no expiry. Omit to leave the setting unchanged."
+            "description": "Existing password expiry value; null means the password never expires. Any other value (an expiry date, or true when an export finds an expiring password without a date) makes the password expire. Omit to leave the setting unchanged."
           },
           "AccountExpires": {
             "type": ["string", "null"],

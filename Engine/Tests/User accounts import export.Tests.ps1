@@ -593,6 +593,56 @@ Describe 'User accounts removal' {
 Describe 'User accounts export' {
     BeforeAll {
         $scriptPath = "$PSScriptRoot\..\Scripts\User accounts import export.ps1"
+        function Test-PasswordNeverExpiresHC { param($Name) }
+    }
+    It ('exports a password that expires without a known date as true, ' +
+        'and one that never expires as null') {
+        Mock Get-LocalUser {
+            [pscustomobject]@{
+                Name            = 'dated'
+                SID             = 'S-1-5-21-1-2-3-1001'
+                Enabled         = $true
+                PasswordExpires = [datetime]'2027-01-25T09:51:39'
+            }
+            [pscustomobject]@{
+                Name            = 'neverset'
+                SID             = 'S-1-5-21-1-2-3-1002'
+                Enabled         = $true
+                PasswordExpires = $null
+            }
+            [pscustomobject]@{
+                Name            = 'service'
+                SID             = 'S-1-5-21-1-2-3-1003'
+                Enabled         = $true
+                PasswordExpires = $null
+            }
+            [pscustomobject]@{
+                Name            = 'unreadable'
+                SID             = 'S-1-5-21-1-2-3-1004'
+                Enabled         = $true
+                PasswordExpires = $null
+            }
+        }
+        Mock Test-PasswordNeverExpiresHC { $false } -ParameterFilter {
+            $Name -eq 'neverset'
+        }
+        Mock Test-PasswordNeverExpiresHC { $true } -ParameterFilter {
+            $Name -eq 'service'
+        }
+        Mock Test-PasswordNeverExpiresHC { $null } -ParameterFilter {
+            $Name -eq 'unreadable'
+        }
+
+        $result = @(& $scriptPath -Action Export -RootFolder $TestDrive)
+
+        $expires = @{}
+        foreach ($user in $result[0].Data) {
+            $expires[$user.Name] = $user.PasswordExpires
+        }
+        $expires['dated'] | Should -Be ([datetime]'2027-01-25T09:51:39')
+        $expires['neverset'] | Should -BeTrue
+        $expires['service'] | Should -BeNullOrEmpty
+        $expires['unreadable'] | Should -BeNullOrEmpty
     }
     It ('writes a password placeholder for each user, except for accounts ' +
         'Windows manages') {

@@ -169,39 +169,43 @@ if ($Action -eq 'Export') {
     $users = @(Get-LocalUser)
     Write-Verbose "Found $($users.Count) local user(s)"
 
-    $password = @{
-        Name       = 'Password'
-        Expression = {
+    $exportData = @(
+        foreach ($user in $users) {
+            $entry = [ordered]@{
+                Name        = $user.Name
+                FullName    = $user.FullName
+                Description = $user.Description
+                Enabled     = $user.Enabled
+            }
+
+            # No date also means a password that was never set, so the flag
+            # decides: expiring without a known date is exported as true. An
+            # unreadable flag leaves the property out, so a restore keeps the
+            # current setting instead of making the password never expire.
+            if ($user.PasswordExpires) {
+                $entry.PasswordExpires = $user.PasswordExpires
+            }
+            else {
+                $neverExpires = Test-PasswordNeverExpiresHC -Name $user.Name
+                if ($neverExpires -eq $false) {
+                    $entry.PasswordExpires = $true
+                }
+                elseif ($neverExpires -eq $true) {
+                    $entry.PasswordExpires = $null
+                }
+            }
+
+            $entry.AccountExpires = $user.AccountExpires
+            $entry.UserMayChangePassword = $user.UserMayChangePassword
             # Guest (501), DefaultAccount (503) and WDAGUtilityAccount (504)
-            if ([string]$_.SID -match '-50[134]$') {
+            $entry.Password = if ([string]$user.SID -match '-50[134]$') {
                 ''
             }
             else {
-                "{{password:Password for local user '$($_.Name)'}}"
+                "{{password:Password for local user '$($user.Name)'}}"
             }
+            [pscustomobject]$entry
         }
-    }
-
-    $passwordExpires = @{
-        Name       = 'PasswordExpires'
-        Expression = {
-            # No date also means a password that was never set, so the flag
-            # decides: expiring without a known date is exported as true
-            if ($_.PasswordExpires) {
-                $_.PasswordExpires
-            }
-            elseif ((Test-PasswordNeverExpiresHC -Name $_.Name) -eq $false) {
-                $true
-            }
-            else {
-                $null
-            }
-        }
-    }
-
-    $exportData = @(
-        $users | Select-Object Name, FullName, Description, Enabled,
-        $passwordExpires, UserMayChangePassword, $password
     )
     #endregion
     $messages.Insert(

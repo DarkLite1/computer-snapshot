@@ -642,7 +642,34 @@ Describe 'User accounts export' {
         $expires['dated'] | Should -Be ([datetime]'2027-01-25T09:51:39')
         $expires['neverset'] | Should -BeTrue
         $expires['service'] | Should -BeNullOrEmpty
-        $expires['unreadable'] | Should -BeNullOrEmpty
+        $byName = @{}
+        foreach ($user in $result[0].Data) { $byName[$user.Name] = $user }
+        $byName['service'].PSObject.Properties.Name |
+        Should -Contain 'PasswordExpires'
+        $byName['unreadable'].PSObject.Properties.Name |
+        Should -Not -Contain 'PasswordExpires'
+    }
+    It 'exports the account expiry, null when the account never expires' {
+        Mock Get-LocalUser {
+            [pscustomobject]@{
+                Name           = 'temp'
+                SID            = 'S-1-5-21-1-2-3-1001'
+                AccountExpires = [datetime]'2027-03-01T00:00:00'
+            }
+            [pscustomobject]@{
+                Name           = 'perm'
+                SID            = 'S-1-5-21-1-2-3-1002'
+                AccountExpires = $null
+            }
+        }
+        Mock Test-PasswordNeverExpiresHC { $null }
+
+        $result = @(& $scriptPath -Action Export -RootFolder $TestDrive)
+
+        $data = @($result[0].Data)
+        $data[0].AccountExpires | Should -Be ([datetime]'2027-03-01T00:00:00')
+        $data[1].PSObject.Properties.Name | Should -Contain 'AccountExpires'
+        $data[1].AccountExpires | Should -BeNullOrEmpty
     }
     It ('writes a password placeholder for each user, except for accounts ' +
         'Windows manages') {

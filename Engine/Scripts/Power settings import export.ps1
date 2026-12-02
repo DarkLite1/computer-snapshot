@@ -95,7 +95,8 @@ function Get-PowerPlansHC {
 }
 
 function Get-PowerTimeoutHC {
-    # AC and DC in minutes: the last two values of the query, in seconds
+    # AC and DC in minutes: the last two values of the query, in seconds. A
+    # timeout under a minute rounds up, because 0 would mean never.
     param([Parameter(Mandatory)]$Timeout)
     $values = @(
         Invoke-PowerCfgHC -Arguments @(
@@ -107,8 +108,8 @@ function Get-PowerTimeoutHC {
         throw "powercfg did not return the $($Timeout.Text) timeout"
     }
     [ordered]@{
-        AC = [int][Math]::Floor($values[-2] / 60)
-        DC = [int][Math]::Floor($values[-1] / 60)
+        AC = [int][Math]::Ceiling($values[-2] / 60)
+        DC = [int][Math]::Ceiling($values[-1] / 60)
     }
 }
 
@@ -213,6 +214,13 @@ else {
     foreach ($timeout in $requestedTimeouts) {
         $wanted = $Data.($timeout.Name)
         try {
+            $names = @($wanted.PSObject.Properties | ForEach-Object { $_.Name })
+            if ($names -notcontains 'AC' -and $names -notcontains 'DC') {
+                throw (
+                    'expected an object with the minutes for AC and/or DC, ' +
+                    "not '$wanted'"
+                )
+            }
             $current = Get-PowerTimeoutHC $timeout
             $changes = 0
             foreach ($source in @('AC', 'DC')) {
@@ -262,15 +270,26 @@ else {
     #region Hibernation
     if ($null -ne $Data.HibernateEnabled) {
         try {
+            # The schema wants a Boolean, but the string 'false' is not false
+            $wantedState = switch -Regex ([string]$Data.HibernateEnabled) {
+                '^\s*(true|1)\s*$' { $true }
+                '^\s*(false|0)\s*$' { $false }
+                default {
+                    throw (
+                        "HibernateEnabled '$($Data.HibernateEnabled)' is " +
+                        'not true or false'
+                    )
+                }
+            }
             $old = Get-HibernateEnabledHC
-            if ($old -eq $Data.HibernateEnabled) {
+            if ($old -eq $wantedState) {
                 $messages.Add(
                     'Hibernation is already ' +
                     $(if ($old) { 'on' } else { 'off' })
                 )
             }
             else {
-                $state = if ($Data.HibernateEnabled) { 'on' } else { 'off' }
+                $state = if ($wantedState) { 'on' } else { 'off' }
                 Write-Verbose "Hibernation: $state"
                 $null = Invoke-PowerCfgHC -Arguments '/hibernate', $state
                 $messages.Add("Turned hibernation $state")

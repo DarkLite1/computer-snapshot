@@ -3,6 +3,7 @@
 
 BeforeAll {
     $scriptPath = "$PSScriptRoot\..\Scripts\Regional settings new accounts.ps1"
+    function Test-RegistryKeyHC { param($Key) }
 }
 
 Describe 'Regional settings resource cleanup' {
@@ -43,6 +44,7 @@ Describe 'Regional settings resource cleanup' {
             }
             [pscustomobject]@{ ExitCode = 0 }
         }
+        Mock Test-RegistryKeyHC { $true }
     }
     AfterEach {
         $env:TEMP = $savedTemp
@@ -68,6 +70,17 @@ Describe 'Regional settings resource cleanup' {
         $null = $mountCommands[0] -match '^load "([^"]+)"'
         $mountCommands[1] | Should -BeExactly ('unload "' + $Matches[1] + '"')
         @(Get-ChildItem -LiteralPath $tempRoot -Force).Count | Should -Be 0
+    }
+    It 'does not import into a service profile that is not loaded' {
+        Mock Test-RegistryKeyHC { $false } -ParameterFilter {
+            $Key -eq 'HKEY_USERS\S-1-5-19'
+        }
+
+        $null = & $scriptPath
+
+        $importedContents.Count | Should -Be 3
+        ($importedContents -join '') | Should -Not -Match 'S-1-5-19'
+        ($importedContents -join '') | Should -Match 'S-1-5-20'
     }
     It 'loads the default profile that Windows registers, not a fixed path' {
         Mock Get-ItemPropertyValue { 'D:\Profiles\Default' } -ParameterFilter {

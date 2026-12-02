@@ -19,7 +19,7 @@ Describe 'Set power settings' {
         $result = @(& $scriptPath)
 
         $result | Should -Be @(
-            'Turn of display: Never'
+            'Turn off display: Never'
             'Put computer to sleep: Never'
         )
         Should -Invoke powercfg -Times 2 -Exactly

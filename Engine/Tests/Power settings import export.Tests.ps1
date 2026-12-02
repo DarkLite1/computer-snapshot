@@ -54,6 +54,19 @@ Describe 'Power settings' {
         $result.Data.SleepTimeoutMinutes.AC | Should -Be 0
         $result.Data.HibernateEnabled | Should -BeTrue
     }
+    It 'rounds a timeout under a minute up, because 0 means never' {
+        Mock Invoke-PowerCfgHC {
+            '    Current AC Power Setting Index: 0x0000001e'
+            '    Current DC Power Setting Index: 0x0000005a'
+        } -ParameterFilter {
+            $Arguments[0] -eq '/query' -and $Arguments[3] -eq 'STANDBYIDLE'
+        }
+
+        $result = & $scriptPath -Action Export -RootFolder $TestDrive
+
+        $result.Data.SleepTimeoutMinutes.AC | Should -Be 1
+        $result.Data.SleepTimeoutMinutes.DC | Should -Be 2
+    }
     It 'keeps exporting the other settings when one timeout cannot be read' {
         Mock Invoke-PowerCfgHC { throw 'powercfg failed with exit code 1' } `
             -ParameterFilter {
@@ -141,6 +154,36 @@ Describe 'Power settings' {
         Should -Invoke Invoke-PowerCfgHC -Times 1 -Exactly -ParameterFilter {
             ($Arguments -join ' ') -eq '/hibernate off'
         }
+    }
+    It 'reports a timeout that is not an object with AC or DC' {
+        $importParams.Data = [pscustomobject]@{ MonitorTimeoutMinutes = 10 }
+
+        $result = & $scriptPath @importParams
+
+        $result.Errors | Should -Be @(
+            'Failed to set the turn off display timeout: expected an ' +
+            "object with the minutes for AC and/or DC, not '10'"
+        )
+        $result.Messages | Should -BeNullOrEmpty
+    }
+    It 'reads the string false as hibernation off and rejects other text' {
+        $importParams.Data = [pscustomobject]@{ HibernateEnabled = 'false' }
+
+        $result = & $scriptPath @importParams
+
+        Should -Invoke Invoke-PowerCfgHC -ParameterFilter {
+            ($Arguments -join ' ') -eq '/hibernate off'
+        } -Times 1 -Exactly
+        $result.Messages | Should -Be @('Turned hibernation off')
+
+        $importParams.Data = [pscustomobject]@{ HibernateEnabled = 'maybe' }
+
+        $result = & $scriptPath @importParams
+
+        $result.Errors | Should -Be @(
+            'Failed to turn hibernation on or off: HibernateEnabled ' +
+            "'maybe' is not true or false"
+        )
     }
     It 'turns hibernation off' {
         $importParams.Data = [pscustomobject]@{ HibernateEnabled = $false }

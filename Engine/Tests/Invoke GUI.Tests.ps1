@@ -951,6 +951,42 @@ Describe 'Elevated process launch' {
         $caught | Should -BeOfType ([System.ComponentModel.Win32Exception])
         $caught.NativeErrorCode | Should -Be 2
     }
+    It 'quotes arguments so that Windows reads them back unchanged' {
+        if (-not ('CommandLineHC.Native' -as [type])) {
+            Add-Type -Namespace CommandLineHC -Name Native -MemberDefinition @'
+[DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr CommandLineToArgvW(
+    string commandLine, out int count);
+[DllImport("kernel32.dll")]
+public static extern IntPtr LocalFree(IntPtr memory);
+'@
+        }
+        $arguments = @(
+            'plain', 'with space', 'say "hi"', 'C:\Program Files\App\',
+            'C:\NoSpace\', 'back\\"quote', '', '\\server\share\', "tab`tx"
+        )
+
+        $line = 'program ' + (
+            ($arguments | ForEach-Object { ConvertTo-ProcessArgumentHC $_ }) -join ' '
+        )
+        $count = 0
+        $pointer = [CommandLineHC.Native]::CommandLineToArgvW($line, [ref]$count)
+        try {
+            $parsed = for ($index = 1; $index -lt $count; $index++) {
+                [Runtime.InteropServices.Marshal]::PtrToStringUni(
+                    [Runtime.InteropServices.Marshal]::ReadIntPtr(
+                        $pointer, $index * [IntPtr]::Size
+                    )
+                )
+            }
+        }
+        finally { $null = [CommandLineHC.Native]::LocalFree($pointer) }
+
+        $count | Should -Be ($arguments.Count + 1)
+        for ($index = 0; $index -lt $arguments.Count; $index++) {
+            $parsed[$index] | Should -BeExactly $arguments[$index]
+        }
+    }
 }
 
 Describe 'Optional wizard elevation' {

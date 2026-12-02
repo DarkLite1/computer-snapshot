@@ -87,6 +87,43 @@ function Show-WizardConsoleHC {
     Write-Host @footerParams
 }
 
+function ConvertTo-ProcessArgumentHC {
+    # One argument of a Windows command line, quoted so that the program
+    # reads back exactly Text (the rules of CommandLineToArgvW)
+    param([AllowEmptyString()][string]$Text)
+
+    if ($Text.Length -and $Text -notmatch '[\s"]') {
+        return $Text
+    }
+
+    $quoted = New-Object Text.StringBuilder
+    $null = $quoted.Append('"')
+    $backslashes = 0
+
+    foreach ($character in $Text.ToCharArray()) {
+        if ($character -eq '\') {
+            $backslashes++
+            continue
+        }
+
+        if ($character -eq '"') {
+            # Backslashes before a quote are doubled, the quote is escaped
+            $null = $quoted.Append('\', $backslashes * 2 + 1)
+        }
+        else {
+            $null = $quoted.Append('\', $backslashes)
+        }
+        $null = $quoted.Append($character)
+        $backslashes = 0
+    }
+
+    # Backslashes before the closing quote are doubled
+    $null = $quoted.Append('\', $backslashes * 2)
+    $null = $quoted.Append('"')
+
+    return $quoted.ToString()
+}
+
 function Start-ElevatedProcessHC {
     # Start-Process hides the Win32Exception, whose NativeErrorCode tells a
     # cancelled UAC prompt (1223) from a real failure
@@ -99,9 +136,7 @@ function Start-ElevatedProcessHC {
     $startInfo = New-Object Diagnostics.ProcessStartInfo
     $startInfo.FileName = $FilePath
     $startInfo.Arguments = (
-        $ArgumentList | ForEach-Object {
-            if ($_ -match '\s') { '"' + $_ + '"' } else { $_ }
-        }
+        $ArgumentList | ForEach-Object { ConvertTo-ProcessArgumentHC $_ }
     ) -join ' '
     $startInfo.Verb = 'RunAs'
     $startInfo.UseShellExecute = $true

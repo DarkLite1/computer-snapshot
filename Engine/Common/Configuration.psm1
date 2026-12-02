@@ -294,9 +294,11 @@ function ConvertTo-LoadedConfigurationHC {
         }
     }
 
+    $version = $Configuration.SchemaVersion
+
     if (
-        $Configuration.SchemaVersion -ne 3 -or
-        $Configuration.SchemaVersion -is [string]
+        ($version -isnot [int] -and $version -isnot [long]) -or
+        $version -ne 3
     ) {
         $problems.Add(
             "$Source > SchemaVersion: expected 3; run the configuration " +

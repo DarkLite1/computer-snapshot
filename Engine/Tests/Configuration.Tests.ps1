@@ -759,6 +759,13 @@ Describe 'Version 2 configuration' {
         @(Test-ConfigurationHC $configuration $TestDrive) |
             Should -Not -Match 'exactly one JSON value'
     }
+    It 'accepts only the whole number 3 as SchemaVersion' {
+        foreach ($version in @($true, @(3), '3', 3.5, $null)) {
+            $configuration.SchemaVersion = $version
+            @(Test-ConfigurationHC $configuration $TestDrive) |
+                Should -Match 'SchemaVersion: expected 3' -Because "$version"
+        }
+    }
     It 'reports three independent problems together' {
         $configuration.SchemaVersion = 1
         $configuration.Items.Unknown = @{}

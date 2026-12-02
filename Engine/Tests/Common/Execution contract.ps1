@@ -1511,6 +1511,30 @@ Describe 'Single-file execution' {
         }
         Should -Invoke Write-SnapshotReportHC @invoke
     }
+    It 'still returns the result when the report cannot be written after a restart was scheduled' {
+        Write-ConfigurationHC @{
+            SchemaVersion = 3
+            Settings      = @{
+                OpenReportInBrowser = $false
+                RebootComputer      = $true
+            }
+            Items         = @{ UserAccounts = @(@{ Name = 'Example' }) }
+        } $path
+        Mock Write-SnapshotReportHC @inModule { throw 'Log folder is read-only' }
+        $params.Action = 'RestoreSnapshot'
+        $params.Items = @('UserAccounts')
+
+        $result = Invoke-ComputerSnapshotHC @params
+
+        $result.RestartScheduled | Should -BeTrue
+        $result.ReportFile | Should -BeNullOrEmpty
+        $result.Success | Should -BeTrue
+        $warning = @{
+            ModuleName      = 'Execution'
+            ParameterFilter = { $Message -like '*report could not be written*' }
+        }
+        Should -Invoke Write-Warning @warning -Times 1 -Exactly
+    }
     It 'uses the saved restart delay unless the run overrides it' {
         Write-ConfigurationHC @{
             SchemaVersion = 3

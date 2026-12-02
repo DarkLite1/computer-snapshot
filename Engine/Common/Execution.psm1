@@ -1062,9 +1062,16 @@ function Invoke-ComputerSnapshotHC {
         Results              = $results
         ConfigurationWritten = $isWritten
     }
-    $report = Write-SnapshotReportHC @reportParams
+    $report = $null
+    try {
+        $report = Write-SnapshotReportHC @reportParams
+    }
+    catch {
+        # A restart that is already scheduled must still reach the caller
+        Write-Warning "The report could not be written: $($_.Exception.Message)"
+    }
 
-    if ($OpenReportInBrowser) {
+    if ($OpenReportInBrowser -and $report) {
         try {
             Start-Process -FilePath $report
         }

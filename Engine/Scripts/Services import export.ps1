@@ -94,11 +94,13 @@ if ($Action -eq 'Export') {
 else {
     #region Apply section
     Write-Verbose 'Import Services'
-    foreach ($entry in @($Data)) {
+    foreach ($entry in @($Data | Where-Object { $null -ne $_ })) {
         $name = [string]$entry.Name
         try {
-            $service = Get-Service -Name $name -ErrorAction Ignore |
-                Where-Object { $_.Name -eq $name }
+            # -Name reads [ ] * ? as wildcards, so match the name exactly
+            $service = Get-Service -ErrorAction Ignore |
+                Where-Object { $_.Name -eq $name } |
+                Select-Object -First 1
             if (-not $service) {
                 throw 'no service with this name'
             }
@@ -125,11 +127,11 @@ else {
             if ($entry.Status -and $service.Status -ne $entry.Status) {
                 Write-Verbose "Service $($label): $($entry.Status)"
                 if ($entry.Status -eq 'Running') {
-                    Start-Service -Name $name
+                    $service | Start-Service
                     $messages.Add("Started service $label")
                 }
                 else {
-                    Stop-Service -Name $name -Force
+                    $service | Stop-Service -Force
                     $messages.Add("Stopped service $label")
                 }
                 $changes++

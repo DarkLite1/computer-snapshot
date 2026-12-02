@@ -1160,6 +1160,25 @@ function ConvertTo-ScalarJsonHC {
     #>
     param($Value)
 
+    # PS5.1 writes a date as \/Date(ms)\/ and an enum as its number
+    if ($Value -is [datetimeoffset]) {
+        $Value = $Value.ToString(
+            'o', [Globalization.CultureInfo]::InvariantCulture
+        )
+    }
+    elseif ($Value -is [datetime]) {
+        $format = if ($Value.Kind -eq 'Unspecified') {
+            'yyyy-MM-ddTHH:mm:ss.FFFFFFF'
+        }
+        else { 'o' }
+        $Value = $Value.ToString(
+            $format, [Globalization.CultureInfo]::InvariantCulture
+        )
+    }
+    elseif ($Value -is [enum]) {
+        $Value = $Value.ToString()
+    }
+
     $json = ConvertTo-Json -InputObject $Value -Depth 20 -Compress
 
     # Skip sequences preceded by an escaped backslash, e.g. \\u0027

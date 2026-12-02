@@ -782,6 +782,26 @@ Describe 'Version 2 configuration' {
         @(Test-ConfigurationHC (Read-ConfigurationHC $copy $TestDrive) `
             $TestDrive).Count | Should -Be 0
     }
+    It 'writes dates as ISO 8601 text and enums by name' {
+        $configuration.Items.UserAccounts = @(
+            [ordered]@{
+                Name            = 'Example'
+                PasswordExpires = [datetime]'2020-01-02 03:04:05'
+                Utc             = [datetime]::new(
+                    2020, 1, 2, 3, 4, 5, [DateTimeKind]::Utc
+                )
+                Offset          = [datetimeoffset]'2020-01-02T03:04:05+01:00'
+                Day             = [DayOfWeek]::Monday
+            }
+        )
+        Write-ConfigurationHC $configuration $path
+        $text = [IO.File]::ReadAllText($path)
+        $text | Should -Match '"PasswordExpires": "2020-01-02T03:04:05"'
+        $text | Should -Match '"Utc": "2020-01-02T03:04:05.0000000Z"'
+        $text | Should -Match '"Offset": "2020-01-02T03:04:05.0000000\+01:00"'
+        $text | Should -Match '"Day": "Monday"'
+        $text | Should -Not -Match 'Date\('
+    }
     It 'reports three independent problems together' {
         $configuration.SchemaVersion = 1
         $configuration.Items.Unknown = @{}

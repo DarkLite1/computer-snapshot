@@ -287,6 +287,20 @@ Describe 'Get-ExportTaskFolderHC' {
     }
 }
 
+Describe 'Resolve-RootPathHC' {
+    It 'normalises a rooted path and resolves a relative one in the root' {
+        $drive = [IO.Path]::GetPathRoot($TestDrive)
+        $currentDrive = [IO.Path]::GetPathRoot([Environment]::CurrentDirectory)
+
+        Resolve-RootPathHC -Path "${drive}a\..\b" -RootFolder $TestDrive |
+            Should -Be "${drive}b"
+        Resolve-RootPathHC -Path '\foo\..\bar' -RootFolder $TestDrive |
+            Should -Be "${currentDrive}bar"
+        Resolve-RootPathHC -Path 'a\..\b' -RootFolder $TestDrive |
+            Should -Be (Join-Path $TestDrive 'b')
+    }
+}
+
 Describe 'Expand-PathVariableHC' {
     BeforeEach {
         $env:CS_TEST_PERCENT = 'a%b%c'

@@ -308,7 +308,7 @@ function Resolve-RootPathHC {
     $expandedPath = [Environment]::ExpandEnvironmentVariables($Path)
 
     if ([IO.Path]::IsPathRooted($expandedPath)) {
-        return $expandedPath
+        return [IO.Path]::GetFullPath($expandedPath)
     }
 
     return [IO.Path]::GetFullPath((Join-Path $RootFolder $expandedPath))

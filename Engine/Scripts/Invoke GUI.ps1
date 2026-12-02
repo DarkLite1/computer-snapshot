@@ -1464,13 +1464,18 @@ function New-RestoreWizardAnswerFileHC {
     )
 
     $invalidChars = [IO.Path]::GetInvalidFileNameChars()
+    $segments = @($name -split '[\\/]')
+    $deviceName = '^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$'
     if (
         [string]::IsNullOrWhiteSpace($name) -or
         [IO.Path]::IsPathRooted($name) -or
-        @($name -split '[\\/]' | Where-Object {
-                $_.IndexOfAny($invalidChars) -ge 0
-            }).Count -or
-        @($name -split '[\\/]') -contains '..'
+        -not $segments[-1].Trim() -or
+        @($segments | Where-Object {
+                $_.IndexOfAny($invalidChars) -ge 0 -or
+                $_ -in '.', '..' -or
+                # Windows treats CON.json like the device CON
+                ($_.Split('.')[0].TrimEnd() -match $deviceName)
+            }).Count
     ) {
         throw (
             'Enter a file name inside the Answers folder, such as ' +
@@ -1487,7 +1492,17 @@ function New-RestoreWizardAnswerFileHC {
         throw "Answer file 'Answers\$name' already exists."
     }
 
-    $null = New-Item -Path (Split-Path $path -Parent) -ItemType Directory -Force
+    # Only the folders created here are removed again when the file fails
+    $parent = Split-Path $path -Parent
+    $newFolder = $null
+    for (
+        $missing = $parent
+        -not [IO.Directory]::Exists($missing)
+        $missing = [IO.Path]::GetDirectoryName($missing)
+    ) {
+        $newFolder = $missing
+    }
+    $null = New-Item -Path $parent -ItemType Directory -Force
 
     $templateParams = @{
         ConfigurationFile = $state.ConfigurationFile
@@ -1495,7 +1510,16 @@ function New-RestoreWizardAnswerFileHC {
         RootFolder        = $state.RootFolder
         Items             = $state.Items
     }
-    $null = New-RestoreAnswerFileHC @templateParams
+    try { $null = New-RestoreAnswerFileHC @templateParams }
+    catch {
+        if (
+            $newFolder -and
+            -not (Get-ChildItem -LiteralPath $newFolder -Recurse -File -Force)
+        ) {
+            Remove-Item -LiteralPath $newFolder -Recurse -Force
+        }
+        throw
+    }
 
     (Find-RestoreWizardControlHC $Wizard 'AnswerFileStatus').Text = (
         "Created Answers\$name. Fill in its null values in a text editor, " +

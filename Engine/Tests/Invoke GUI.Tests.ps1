@@ -1973,6 +1973,35 @@ Describe 'Restore wizard' {
         @(Get-ChildItem -LiteralPath "$root\Answers" -Recurse -File).Name |
             Should -Not -Contain 'a:b.json'
     }
+    It 'refuses answer file names that end in a folder or are devices' {
+        & $chooseConfiguration 'Prompted'
+        $next.PerformClick()
+
+        foreach ($name in @('Kiosk\', 'Kiosk/', 'CON', 'Kiosk\nul.json')) {
+            (& $find 'NewAnswerFile').Text = $name
+            (& $find 'CreateAnswerFile').PerformClick()
+        }
+
+        Should -Invoke Show-WizardErrorHC -Times 4 -Exactly -ParameterFilter {
+            $Caption -eq 'Answer file error' -and
+            $Text -like '*Enter a file name inside the Answers folder*'
+        }
+        "$root\Answers\Kiosk\.json" | Should -Not -Exist
+    }
+    It 'leaves no new folder behind when the answer file cannot be created' {
+        Mock New-RestoreAnswerFileHC { throw 'Template failed' }
+        & $chooseConfiguration 'Prompted'
+        $next.PerformClick()
+
+        (& $find 'NewAnswerFile').Text = 'Fresh\Sub\Kiosk'
+        (& $find 'CreateAnswerFile').PerformClick()
+
+        Should -Invoke Show-WizardErrorHC @once -ParameterFilter {
+            $Text -like '*Template failed*'
+        }
+        "$root\Answers\Fresh" | Should -Not -Exist
+        "$root\Answers\Kiosk" | Should -Exist
+    }
     It 'reports configuration problems on Next and stays on the sections' {
         Write-TestJsonHC "$root\Configurations\Broken.json" @{
             SchemaVersion = 3

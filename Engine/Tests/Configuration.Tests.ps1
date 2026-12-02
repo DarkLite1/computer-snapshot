@@ -734,6 +734,130 @@ Describe 'Version 2 configuration' {
         @(Test-ConfigurationHC $configuration $TestDrive) |
             Should -Match 'Items.UserAccounts.*shared.json'
     }
+    It 'rejects content around the one JSON value of a file' {
+        $texts = @(
+            '[1], "Extra": 5', '{"A":1}, "Data": {"B":2}', '{"A":1} {"B":2}',
+            '[1]}', '1, "Extra": 5', '"a", "b"', '[1}, "A": {"x": [2]'
+        )
+
+        foreach ($text in $texts) {
+            [IO.File]::WriteAllText(
+                (Join-Path $TestDrive 'shared.json'), $text
+            )
+            $configuration.Items.UserAccounts = 'shared.json'
+            @(Test-ConfigurationHC $configuration $TestDrive) |
+                Should -Match 'shared.json.*exactly one JSON value' `
+                    -Because $text
+        }
+    }
+    It 'accepts a JSON value with spaces, brackets and quotes in text' {
+        [IO.File]::WriteAllText(
+            (Join-Path $TestDrive 'shared.json'),
+            "`r`n" + '[ { "Name": "a\"]}, " } ]  ' + "`r`n"
+        )
+        $configuration.Items.UserAccounts = 'shared.json'
+        @(Test-ConfigurationHC $configuration $TestDrive) |
+            Should -Not -Match 'exactly one JSON value'
+    }
+    It 'accepts only the whole number 3 as SchemaVersion' {
+        foreach ($version in @($true, @(3), '3', 3.5, $null)) {
+            $configuration.SchemaVersion = $version
+            @(Test-ConfigurationHC $configuration $TestDrive) |
+                Should -Match 'SchemaVersion: expected 3' -Because "$version"
+        }
+    }
+    It 'keeps the comments of Settings and Items when read and written' {
+        $configuration.Settings = @{ Comment = 'Settings note' }
+        $configuration.Items.Comment = 'Items note'
+        Write-ConfigurationHC $configuration $path
+        $loaded = Read-ConfigurationHC $path $TestDrive
+        $loaded.Settings.Comment | Should -Be 'Settings note'
+        @($loaded.Items.Keys) | Should -Not -Contain 'Comment'
+
+        $copy = Join-Path $TestDrive 'copy.json'
+        Write-ConfigurationHC $loaded $copy
+        $text = [IO.File]::ReadAllText($copy)
+        $text | Should -Match '"Settings": \{\r?\n    "Comment": "Settings note"'
+        $text | Should -Match '"Items": \{\r?\n    "Comment": "Items note"'
+        @(Test-ConfigurationHC (Read-ConfigurationHC $copy $TestDrive) `
+            $TestDrive).Count | Should -Be 0
+    }
+    It 'writes dates as ISO 8601 text and enums by name' {
+        $configuration.Items.UserAccounts = @(
+            [ordered]@{
+                Name            = 'Example'
+                PasswordExpires = [datetime]'2020-01-02 03:04:05'
+                Utc             = [datetime]::new(
+                    2020, 1, 2, 3, 4, 5, [DateTimeKind]::Utc
+                )
+                Offset          = [datetimeoffset]'2020-01-02T03:04:05+01:00'
+                Day             = [DayOfWeek]::Monday
+            }
+        )
+        Write-ConfigurationHC $configuration $path
+        $text = [IO.File]::ReadAllText($path)
+        $text | Should -Match '"PasswordExpires": "2020-01-02T03:04:05"'
+        $text | Should -Match '"Utc": "2020-01-02T03:04:05.0000000Z"'
+        $text | Should -Match '"Offset": "2020-01-02T03:04:05.0000000\+01:00"'
+        $text | Should -Match '"Day": "Monday"'
+        $text | Should -Not -Match 'Date\('
+    }
+    It 'formats a list collection like an array' {
+        $installs = New-Object 'System.Collections.Generic.List[string]'
+        $installs.Add('Short')
+        $configuration.Items.Software = [ordered]@{
+            Remove  = [System.Collections.ArrayList]@('A', 'B')
+            Install = $installs
+        }
+        Write-ConfigurationHC $configuration $path
+        $text = [IO.File]::ReadAllText($path)
+        $text | Should -Match '"Remove": \["A", "B"\]'
+        $text | Should -Match '"Install": \["Short"\]'
+    }
+    It 'treats different spellings of one IPv6 address as the same address' {
+        $configuration.Items.HostsFileEntries = @(
+            @{ IPAddress = '::1'; Hostnames = @('printer') }
+            @{ IPAddress = '::0001'; Hostnames = @('printer') }
+        )
+        @(Test-ConfigurationHC $configuration $TestDrive).Count | Should -Be 0
+
+        $configuration.Items.HostsFileEntries[1].IPAddress = '::2'
+        @(Test-ConfigurationHC $configuration $TestDrive) |
+            Should -Match "'printer' is already used for ::1"
+    }
+    It 'reports duplicate scheduled tasks and blank folder paths' {
+        $task = @{
+            TaskName = 'Backup'; TaskPath = '\Site\'; Xml = '<a/>'
+            Enabled  = $true
+        }
+        $configuration.Items.ScheduledTasks = @(
+            $task
+            @{ TaskName = 'Other'; TaskPath = '\Site\'; Xml = '<a/>';
+                Enabled = $true }
+            @{ TaskName = 'backup'; TaskPath = '\site'; Xml = '<a/>';
+                Enabled = $true }
+        )
+        $configuration.Items.CreateFolders = @{
+            FolderPaths = @('C:\Data', '', '  ')
+        }
+        $problems = @(Test-ConfigurationHC $configuration $TestDrive)
+        $problems.Count | Should -Be 3
+        $problems -join "`n" | Should -Match (
+            'ScheduledTasks\[2\].TaskName: task .* is already configured ' +
+            'at \[0\]')
+        $problems -join "`n" | Should -Match 'FolderPaths\[1\]: expected a'
+        $problems -join "`n" | Should -Match 'FolderPaths\[2\]: expected a'
+    }
+    It 'reports script Arguments that are not an object' {
+        'x' | Set-Content -LiteralPath (Join-Path $TestDrive 'run.ps1')
+        foreach ($arguments in @('-Name a', 5, @('a'), $false)) {
+            $configuration.Items.StartCustomScriptsBefore = @(
+                @{ Path = 'run.ps1'; Arguments = $arguments }
+            )
+            @(Test-ConfigurationHC $configuration $TestDrive) |
+                Should -Match 'Arguments' -Because "$arguments"
+        }
+    }
     It 'reports three independent problems together' {
         $configuration.SchemaVersion = 1
         $configuration.Items.Unknown = @{}
@@ -835,6 +959,21 @@ Describe 'Safe configuration writing' {
         Write-ConfigurationHC $document $path
         $written = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
         $written.Items.CreateFolders.FolderPaths | Should -Be @('C:\Example')
+    }
+    It 'resolves a relative path against the current PowerShell location' {
+        $name = 'relative-{0}.json' -f [guid]::NewGuid().ToString('N')
+        Push-Location -LiteralPath $TestDrive
+
+        try {
+            Write-ConfigurationHC $document $name
+        }
+        finally {
+            Pop-Location
+            Remove-Item -LiteralPath (Join-Path (Get-Location) $name) `
+                -ErrorAction Ignore
+        }
+
+        Join-Path $TestDrive $name | Should -Exist
     }
     It 'replaces an existing configuration file' {
         '{"existing":true}' | Set-Content -LiteralPath $path -Encoding UTF8

@@ -48,6 +48,57 @@ function Test-ObjectHC {
     )
 }
 
+function Test-SingleJsonValueHC {
+    # True when the text is one value, so that wrapping it cannot be escaped
+    param([string]$Text)
+
+    $text = $Text.Trim()
+
+    if (-not $text.Length) {
+        return $false
+    }
+
+    if ($text[0] -notin '{', '[', '"') {
+        return $text -notmatch '[,:{}\[\]"]'
+    }
+
+    $closers = New-Object 'System.Collections.Generic.Stack[char]'
+    $inString = $false
+
+    for ($index = 0; $index -lt $text.Length; $index++) {
+        $char = $text[$index]
+
+        if ($inString) {
+            if ($char -eq '\') {
+                $index++
+            }
+            elseif ($char -eq '"') {
+                $inString = $false
+            }
+        }
+        elseif ($char -eq '"') {
+            $inString = $true
+        }
+        elseif ($char -eq '{') {
+            $closers.Push('}')
+        }
+        elseif ($char -eq '[') {
+            $closers.Push(']')
+        }
+        elseif ($char -in '}', ']') {
+            if (-not $closers.Count -or $closers.Pop() -ne $char) {
+                return $false
+            }
+        }
+
+        if (-not $inString -and -not $closers.Count) {
+            return $index -eq $text.Length - 1
+        }
+    }
+
+    return $false
+}
+
 function Read-JsonValueHC {
     param([string]$Path)
 
@@ -58,6 +109,10 @@ function Read-JsonValueHC {
         ErrorAction = 'Stop'
     }
     $text = Get-Content @contentParams
+
+    if (-not (Test-SingleJsonValueHC $text)) {
+        throw 'expected exactly one JSON value'
+    }
 
     $jsonParams = @{
         InputObject = '{"Data":' + $text + '}'
@@ -218,6 +273,7 @@ function ConvertTo-LoadedConfigurationHC {
             RunElevated         = $false
         }
         Items         = [ordered]@{}
+        ItemsComment  = $null
         Source        = $Source
         Problems      = $problems
     }
@@ -239,9 +295,11 @@ function ConvertTo-LoadedConfigurationHC {
         }
     }
 
+    $version = $Configuration.SchemaVersion
+
     if (
-        $Configuration.SchemaVersion -ne 3 -or
-        $Configuration.SchemaVersion -is [string]
+        ($version -isnot [int] -and $version -isnot [long]) -or
+        $version -ne 3
     ) {
         $problems.Add(
             "$Source > SchemaVersion: expected 3; run the configuration " +
@@ -269,6 +327,11 @@ function ConvertTo-LoadedConfigurationHC {
                 if ($property -ceq 'Comment') {
                     if ($Configuration.Settings.Comment -isnot [string]) {
                         $problems.Add("${location}: expected a string")
+                    }
+                    else {
+                        $result.Settings.Comment = (
+                            $Configuration.Settings.Comment
+                        )
                     }
                 }
                 elseif ($property -ceq 'RestartDelaySeconds') {
@@ -324,6 +387,10 @@ function ConvertTo-LoadedConfigurationHC {
         if ($name -ceq 'Comment') {
             if ($Configuration.Items.Comment -isnot [string]) {
                 $problems.Add("$Source > Items.Comment: expected a string")
+            }
+            else {
+                # Kept apart from Items, whose keys are the items to restore
+                $result.ItemsComment = $Configuration.Items.Comment
             }
         }
         elseif ($name -cnotin $script:ItemOrder) {
@@ -777,15 +844,6 @@ function Test-ConfigurationHC {
                         Property = "[$index].Path"
                         Leaf     = $true
                     })
-
-                    if (
-                        $data[$index].Arguments -and
-                        -not (Test-ObjectHC $data[$index].Arguments)
-                    ) {
-                        $problems.Add(
-                            "${location}[$index].Arguments: expected an object"
-                        )
-                    }
                 }
             }
             'RegistryKeys' {
@@ -831,7 +889,21 @@ function Test-ConfigurationHC {
                     }
                 }
             }
+            'CreateFolders' {
+                $folders = @($data.FolderPaths)
+
+                for ($index = 0; $index -lt $folders.Count; $index++) {
+                    if ([string]::IsNullOrWhiteSpace($folders[$index])) {
+                        $problems.Add(
+                            "${location}.FolderPaths[$index]: expected a " +
+                            'folder path'
+                        )
+                    }
+                }
+            }
             'ScheduledTasks' {
+                $taskKeys = @{}
+
                 for ($index = 0; $index -lt $data.Count; $index++) {
                     # The XML is inline (Xml) or in an exported file (XmlFile)
                     $xmlProperty = 'Xml'
@@ -863,6 +935,31 @@ function Test-ConfigurationHC {
                         $problems.Add(
                             "${location}[$index].Enabled: expected a Boolean"
                         )
+                    }
+
+                    $taskName = $data[$index].TaskName
+                    $taskPath = $data[$index].TaskPath
+
+                    if (
+                        $taskName -is [string] -and
+                        $taskPath -is [string] -and
+                        -not [string]::IsNullOrWhiteSpace($taskName) -and
+                        -not [string]::IsNullOrWhiteSpace($taskPath)
+                    ) {
+                        $folder = $taskPath.Trim('\')
+                        $taskKey = ('\' + $folder + '\' + $taskName.Trim()).
+                            ToLowerInvariant()
+
+                        if ($taskKeys.ContainsKey($taskKey)) {
+                            $problems.Add(
+                                "${location}[$index].TaskName: task " +
+                                "'$taskPath$taskName' is already " +
+                                "configured at [$($taskKeys[$taskKey])]"
+                            )
+                        }
+                        else {
+                            $taskKeys[$taskKey] = $index
+                        }
                     }
 
                     # A missing XmlFile is reported by the asset check below
@@ -1007,7 +1104,20 @@ function Test-ConfigurationHC {
                         '(removed)'
                     }
                     else {
-                        [string]$entry.IPAddress
+                        $ipAddress = $null
+
+                        # '::1' and '::0001' are the same address
+                        if (
+                            (Test-HostsIPAddressHC $entry.IPAddress) -and
+                            [Net.IPAddress]::TryParse(
+                                $entry.IPAddress, [ref]$ipAddress
+                            )
+                        ) {
+                            $ipAddress.ToString()
+                        }
+                        else {
+                            [string]$entry.IPAddress
+                        }
                     }
 
                     for (
@@ -1093,6 +1203,25 @@ function ConvertTo-ScalarJsonHC {
     #>
     param($Value)
 
+    # PS5.1 writes a date as \/Date(ms)\/ and an enum as its number
+    if ($Value -is [datetimeoffset]) {
+        $Value = $Value.ToString(
+            'o', [Globalization.CultureInfo]::InvariantCulture
+        )
+    }
+    elseif ($Value -is [datetime]) {
+        $format = if ($Value.Kind -eq 'Unspecified') {
+            'yyyy-MM-ddTHH:mm:ss.FFFFFFF'
+        }
+        else { 'o' }
+        $Value = $Value.ToString(
+            $format, [Globalization.CultureInfo]::InvariantCulture
+        )
+    }
+    elseif ($Value -is [enum]) {
+        $Value = $Value.ToString()
+    }
+
     $json = ConvertTo-Json -InputObject $Value -Depth 20 -Compress
 
     # Skip sequences preceded by an escaped backslash, e.g. \\u0027
@@ -1161,7 +1290,7 @@ function Format-ConfigurationJsonHC {
         )
     }
 
-    if ($Value -is [array]) {
+    if ($Value -is [System.Collections.IList]) {
         if (-not $Value.Count) {
             return '[]'
         }
@@ -1217,10 +1346,22 @@ function Write-ConfigurationHC {
     }
 
     $document.Items = $Configuration.Items
+
+    if ($Configuration.ItemsComment -is [string]) {
+        $items = [ordered]@{ Comment = $Configuration.ItemsComment }
+
+        foreach ($name in @(Get-PropertiesHC $Configuration.Items)) {
+            if ($name -cne 'Comment') {
+                $items[$name] = $Configuration.Items.$name
+            }
+        }
+
+        $document.Items = $items
+    }
     $json = Format-ConfigurationJsonHC $document
 
     #region Write safely: only a complete new file replaces the existing one
-    $fullPath = [IO.Path]::GetFullPath($Path)
+    $fullPath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($Path)
     $folder = [IO.Path]::GetDirectoryName($fullPath)
     $tempName = '.{0}.{1}.tmp' -f (
         [IO.Path]::GetFileName($fullPath),

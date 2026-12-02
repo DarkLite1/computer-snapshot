@@ -6,6 +6,13 @@
     contract.
 #>
 
+function ConvertTo-StrictPatternHC {
+    # JSON Schema '$' only matches at the very end, .NET also before a final \n
+    param([string]$Pattern)
+
+    return $Pattern -replace '(?<!\\)\$', '\z'
+}
+
 function Test-ShapeHC {
     param(
         $Value,
@@ -75,7 +82,7 @@ function Test-ShapeHC {
         "${Location}: expected $($Schema.const)"
     }
 
-    if ($Schema.enum -and $Value -notin $Schema.enum) {
+    if ($Schema.enum -and $Value -cnotin $Schema.enum) {
         "${Location}: invalid value '$Value'"
     }
 
@@ -96,7 +103,7 @@ function Test-ShapeHC {
     if (
         $Schema.pattern -and
         $Value -is [string] -and
-        $Value -cnotmatch $Schema.pattern
+        $Value -cnotmatch (ConvertTo-StrictPatternHC $Schema.pattern)
     ) {
         if ($Schema.description) {
             "${Location}: expected $($Schema.description)"
@@ -247,7 +254,7 @@ function Test-ShapeHC {
                     $pattern in
                     Get-PropertiesHC $Schema.patternProperties
                 ) {
-                    if ($name -match $pattern) {
+                    if ($name -cmatch (ConvertTo-StrictPatternHC $pattern)) {
                         $patternMatched = $true
 
                         $shapeParams = @{

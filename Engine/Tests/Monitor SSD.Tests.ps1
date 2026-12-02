@@ -94,6 +94,26 @@ Describe 'Monitor SSD' {
 
         Should -Invoke Send-MailMessage -Times 0 -Exactly
     }
+    It 'warns and still checks the disk when its counters cannot be read' {
+        Mock Get-PhysicalDisk {
+            [pscustomobject]@{
+                Model             = 'Bad SSD'
+                Size              = 256GB
+                OperationalStatus = 'Degraded'
+                HealthStatus      = 'Warning'
+                MediaType         = 'SSD'
+            }
+        }
+        Mock Get-StorageReliabilityCounter { Write-Error 'Counters unavailable' }
+
+        $warnings = & $scriptPath @testParams 3>&1 2>$null |
+            Where-Object { $_ -is [Management.Automation.WarningRecord] }
+
+        $warnings.Message | Should -BeLike "*'Bad SSD'*Counters unavailable*"
+        Should -Invoke Send-MailMessage -Times 1 -Exactly -ParameterFilter {
+            $Body -like '*<b>Bad SSD</b>*'
+        }
+    }
     It 'requires <Name>' -ForEach @(
         @{ Name = 'SmtpServer'; Message = 'SMTP Server name is required' }
         @{ Name = 'MailTo'; Message = 'E-mail To field is required' }

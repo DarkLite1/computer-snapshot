@@ -246,7 +246,18 @@ Process {
     # failure instead of finishing without a check
     $physicalDisks = Foreach ($disk in Get-PhysicalDisk -ErrorAction Stop) {
         Write-Verbose "Disk '$($disk.Model)'"
-        $reliabilityCounter = $disk | Get-StorageReliabilityCounter
+        $reliabilityCounter = $null
+        try {
+            $reliabilityCounter = $disk |
+            Get-StorageReliabilityCounter -ErrorAction Stop
+        }
+        catch {
+            # The health status is still checked; only the counters are blank
+            Write-Warning (
+                "Failed to read the reliability counters of disk " +
+                "'$($disk.Model)': $($_.Exception.Message)"
+            )
+        }
 
         [PSCustomObject]@{
             Model                  = $disk.Model

@@ -18,6 +18,15 @@ Describe 'Firewall rules import errors' {
         function Rename-NetFirewallRule {
             param([Parameter(ValueFromPipeline)]$InputObject, $NewName)
         }
+        # The real filter cmdlets only accept a CIM rule, not a test object
+        foreach ($type in 'Address', 'Port', 'Application', 'Service',
+            'Interface', 'InterfaceType', 'Security') {
+            $stub = 'param($AssociatedNetFirewallRule, [switch]$All, ' +
+                '$PolicyStore)'
+            Set-Item -Path "function:Get-NetFirewall${type}Filter" -Value (
+                [scriptblock]::Create($stub)
+            )
+        }
     }
     BeforeEach {
         Mock Get-NetFirewallRule {
@@ -130,7 +139,14 @@ Describe 'Firewall rules import errors' {
         foreach ($type in 'Address', 'Port', 'Application', 'Service',
             'Interface', 'InterfaceType', 'Security') {
             Mock "Get-NetFirewall${type}Filter" {
-                foreach ($id in 'id-Web', 'id-Web.compare') {
+                # Asked for one rule, a filter is returned for that rule only
+                $ids = if ($AssociatedNetFirewallRule) {
+                    @($AssociatedNetFirewallRule.InstanceID)
+                }
+                else {
+                    'id-Web', 'id-Web.compare'
+                }
+                foreach ($id in $ids) {
                     $port = if ($fake.Differ -and $id -ne 'id-Web') {
                         '8080'
                     }
@@ -169,6 +185,10 @@ Describe 'Firewall rules import errors' {
             "Firewall rule 'Web' (Web) is already correct"
         )
         Should -Invoke Rename-NetFirewallRule -Times 0 -Exactly
+        # Comparing two rules must not read the filters of every rule
+        Should -Invoke Get-NetFirewallPortFilter -Times 0 -Exactly -ParameterFilter {
+            $All
+        }
         # Only the rule made to compare is removed again
         Should -Invoke Remove-NetFirewallRule -Times 1 -Exactly
 

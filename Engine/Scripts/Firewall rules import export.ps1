@@ -138,12 +138,17 @@ Function Export-FirewallRulesHC {
         # One query per filter type instead of seven per rule: with
         # hundreds of rules, asking per rule takes minutes. Without
         # administrator rights Windows denies some of these queries; the
-        # filters they miss are then asked per rule, which is allowed
+        # filters they miss are then asked per rule, which is allowed. A
+        # single rule is always asked per rule: reading every filter of
+        # every rule to compare one takes seconds
         $filters = @{}
         foreach ($type in @(
                 'Address', 'Port', 'Application', 'Service', 'Interface',
                 'InterfaceType', 'Security'
             )) {
+            $filters[$type] = @{}
+            if ($RuleName) { continue }
+
             $progressParams = @{
                 Id       = 1
                 ParentId = 0
@@ -153,7 +158,6 @@ Function Export-FirewallRulesHC {
                 )
             }
             Write-Progress @progressParams
-            $filters[$type] = @{}
             $filterParams = @{
                 All         = $true
                 PolicyStore = $PolicyStore

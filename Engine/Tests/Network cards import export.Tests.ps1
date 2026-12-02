@@ -866,6 +866,37 @@ Describe 'Finding the card and IPv4 settings' {
         )
         Should -Invoke Rename-NetAdapter -Times 1 -Exactly
     }
+    It 'accepts the text true for OnlyCard and ignores an empty OnlyCard' {
+        Mock Get-NetAdapter {
+            [pscustomobject]@{
+                Name                 = 'Ethernet 3'
+                InterfaceDescription = 'Realtek PCIe GbE'
+                InterfaceIndex       = 7
+                HardwareInterface    = $true
+            }
+        }
+        $data = @(
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{ OnlyCard = 'true' }
+                Change = [pscustomobject]@{ NewName = 'LAN' }
+            }
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{
+                    OnlyCard = ''
+                    Name     = 'Ethernet 3'
+                }
+                Change = [pscustomobject]@{}
+            }
+        )
+
+        $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count |
+            Should -Be 0 -Because ($result.Errors -join '; ')
+        Should -Invoke Rename-NetAdapter -Times 1 -Exactly -ParameterFilter {
+            $InputObject.Name -eq 'Ethernet 3' -and $NewName -eq 'LAN'
+        }
+    }
     It ('finds the only Wi-Fi or wired card of a laptop, never counting ' +
         'Bluetooth or VPN adapters') {
         Mock Get-NetAdapter {

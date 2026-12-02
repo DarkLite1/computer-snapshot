@@ -240,17 +240,24 @@ function Find-CardHC {
     param($FindBy)
     $hasDescription = -not [string]::IsNullOrWhiteSpace($FindBy.Description)
     $hasName = -not [string]::IsNullOrWhiteSpace($FindBy.Name)
-    $onlyCard = $null -ne $FindBy.OnlyCard -and $FindBy.OnlyCard -ne $false
+    $onlyCardValue = $FindBy.OnlyCard
+    if ($onlyCardValue -is [string]) {
+        # 'true' means the same as true; an empty string means no OnlyCard
+        $onlyCardValue = $onlyCardValue.Trim()
+        if ($onlyCardValue -eq 'true') { $onlyCardValue = $true }
+        elseif ($onlyCardValue -in '', 'false') { $onlyCardValue = $false }
+    }
+    $onlyCard = $null -ne $onlyCardValue -and $onlyCardValue -ne $false
     $ways = @($hasDescription, $hasName, $onlyCard) -eq $true
     if ($ways.Count -gt 1) {
         throw 'FindBy has more than one of Description, Name and OnlyCard'
     }
     if ($onlyCard) {
-        $kind = if ($FindBy.OnlyCard -is [bool]) {
+        $kind = if ($onlyCardValue -is [bool]) {
             'Any'
         }
         else {
-            [string]$FindBy.OnlyCard
+            [string]$onlyCardValue
         }
         if ($kind -notin @('Any', 'WiFi', 'Wired', 'Mobile')) {
             throw (
@@ -954,7 +961,7 @@ else {
         elseif ($card.FindBy.Name) {
             "'$($card.FindBy.Name)'"
         }
-        elseif ($card.FindBy.OnlyCard -is [bool] -and $card.FindBy.OnlyCard) {
+        elseif ($card.FindBy.OnlyCard -eq $true) {
             '(the only physical card)'
         }
         elseif ($card.FindBy.OnlyCard) {

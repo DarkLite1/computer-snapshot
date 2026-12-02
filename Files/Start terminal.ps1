@@ -7,7 +7,7 @@
 #>
 $ArgumentList = @(
     '--kiosk'
-    ('http://{{ipv4:IP address of the terminal server}}' +
+    ('http://{{ipv4address:IP address of the terminal server}}' +
         ':1353/terminal/?reference=TRM_AISE_01')
     '--edge-kiosk-type=fullscreen'
     '--disable-pinch'

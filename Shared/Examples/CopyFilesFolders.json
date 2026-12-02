@@ -10,7 +10,7 @@
     "To": "%ProgramData%\\HC\\Set power settings.ps1"
   },
   {
-    "Comment": "The file contains {{ipv4:...}} placeholders; they are asked for at the start of the restore and filled in on the copy.",
+    "Comment": "The file contains {{ipv4address:...}} placeholders; they are asked for at the start of the restore and filled in on the copy.",
     "From": "Files\\Start terminal.ps1",
     "To": "C:\\HC\\Start terminal.ps1",
     "FillPlaceholders": true

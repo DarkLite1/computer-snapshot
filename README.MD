@@ -25,7 +25,7 @@ Each part of a configuration is called a **section**. A restore runs the section
 | [`EnvironmentVariables`](Shared/Examples/EnvironmentVariables.md) | Variables such as `JAVA_HOME`, and entries in `Path` | ✅ |
 | [`CreateFolders`](Shared/Examples/CreateFolders.json) | Folders to create | ✏️ |
 | [`SmbShares`](Shared/Examples/SmbShares.md) | Shared folders, with share and NTFS permissions | ✅ |
-| [`NetworkCards`](Shared/Examples/NetworkCards.md) | Adapter name, IP address, DNS and more | ✅ |
+| [`NetworkCards`](Shared/Examples/NetworkCards.md) | Adapter name, IPv4 and IPv6 settings, DNS and more | ✅ |
 | [`HostsFileEntries`](Shared/Examples/HostsFileEntries.md) | Host names in the Windows hosts file | ✅ |
 | [`NtpTimeServers`](Shared/Examples/NtpTimeServers.json) | Domain time sync or NTP time servers | ✅ |
 | [`PowerSettings`](Shared/Examples/PowerSettings.md) | Power plan, sleep and display timeouts, hibernation | ✅ |
@@ -174,32 +174,34 @@ On restore, the wizard shows:
 
 The text after the colon is the question you see, so write it the way you would ask a colleague.
 
-### The five types
+### The seven types
 
 | Placeholder | Asks for | Example answer |
 | ----------- | -------- | -------------- |
 | `{{input:...}}` | Any text | `kiosk-gent` |
 | `{{password:...}}` | A password, hidden while typing | `●●●●●●●●` |
-| `{{ipv4:...}}` | An IPv4 address | `192.168.1.20` |
-| `{{prefix:...}}` | A subnet prefix length, 1 to 32 | `24` |
+| `{{ipv4address:...}}` | An IPv4 address | `192.168.1.20` |
+| `{{ipv4prefix:...}}` | An IPv4 subnet prefix length, 1 to 32 | `24` |
+| `{{ipv6address:...}}` | An IPv6 address | `2001:db8::10` |
+| `{{ipv6prefix:...}}` | An IPv6 prefix length, 1 to 128 | `64` |
 | `{{number:...}}` | A whole number | `30` |
 
 Each answer is checked before anything runs. When a setting allows only certain values, you pick from a list. When it has a range, the allowed range is shown.
 
 ### Combine with text
 
-`{{input:...}}` and `{{ipv4:...}}` can sit inside other text. Ask for a short answer once and reuse it in every place you need it:
+`{{input:...}}`, `{{ipv4address:...}}` and `{{ipv6address:...}}` can sit inside other text. Ask for a short answer once and reuse it in every place you need it:
 
 ```json
 "Description": "Kiosk account of {{input:Site name}}",
 "FolderPaths": ["D:\\Sites\\{{input:Site name}}\\Logs"],
 "Hostnames": ["printer-{{input:Site name}}"],
-"Arguments": "/S /SERVER={{ipv4:Print server}}"
+"Arguments": "/S /SERVER={{ipv4address:Print server}}"
 ```
 
 Answer `gent` and `192.0.2.10` once, and you get `Kiosk account of gent`, `D:\Sites\gent\Logs`, `printer-gent` and `/S /SERVER=192.0.2.10`.
 
-`{{password:...}}`, `{{number:...}}` and `{{prefix:...}}` must be the **whole value**, with nothing else between the quotes:
+`{{password:...}}`, `{{number:...}}`, `{{ipv4prefix:...}}` and `{{ipv6prefix:...}}` must be the **whole value**, with nothing else between the quotes:
 
 ```text
 "Password": "{{password:Password for this account}}"  ✅ only the placeholder
@@ -217,7 +219,7 @@ A password stays whole, so it is redacted reliably and can't end up in descripti
 - ✔️ **Checked after filling in:** a value with a placeholder inside it is checked once the answers are filled in. When the result isn't valid for that setting, such as a host name with a space, the restore stops before changing anything.
 - 🔒 **Passwords stay secret:** they are hidden while typing and replaced by `[redacted]` in the report.
 - 🧩 **Shared files too:** placeholders work in section files in `Shared\` (see [Reusing sections](#-reusing-sections)).
-- <a id="inside-copied-files"></a>📝 **Inside copied files:** set `"FillPlaceholders": true` on a `CopyFilesFolders` entry. Then the placeholders anywhere in that text file are filled in on the copy ([example](Shared/Examples/CopyFilesFolders.json)). The source must be one existing file with a fixed path, without placeholders in the path. In a file, `{{number:...}}` and `{{prefix:...}}` can also sit inside text. `{{password:...}}` isn't allowed, because the password would end up in plain text on the computer.
+- <a id="inside-copied-files"></a>📝 **Inside copied files:** set `"FillPlaceholders": true` on a `CopyFilesFolders` entry. Then the placeholders anywhere in that text file are filled in on the copy ([example](Shared/Examples/CopyFilesFolders.json)). The source must be one existing file with a fixed path, without placeholders in the path. In a file, `{{number:...}}`, `{{ipv4prefix:...}}` and `{{ipv6prefix:...}}` can also sit inside text. `{{password:...}}` isn't allowed, because the password would end up in plain text on the computer.
 - 🤖 **Exports use them too:** an export writes static IP addresses, saved task passwords and secret-looking environment variables as placeholders. That way, restoring on several computers never copies one computer's address or password.
 
 ### 🗂️ Answer files: skip the typing
@@ -235,7 +237,7 @@ Restoring the same configuration on many computers? Save the answers in an **ans
 ```
 
 - Each key is the **placeholder only**, copied exactly from the configuration. For `"Kiosk account of {{input:Site name}}"` the key is `"{{input:Site name}}"`.
-- `null` means "ask me during the restore". Leave passwords `null`, so they never sit on the USB stick. A key that no section uses is ignored. A `{{prefix:...}}` or `{{number:...}}` answer can be a string (`"24"`) or a number (`24`).
+- `null` means "ask me during the restore". Leave passwords `null`, so they never sit on the USB stick. A key that no section uses is ignored. A `{{ipv4prefix:...}}`, `{{ipv6prefix:...}}` or `{{number:...}}` answer can be a string (`"24"`) or a number (`24`).
 - To create one, open the **Answer file** step in the wizard, type a name and click **Create**. Or run `New answer file.ps1` (see below). Both list every placeholder for you, also those inside copied files. The files that `FillPlaceholders` fills must exist then.
 - Make one answer file per site or per computer, for example `Answers\Kiosk\Gent\Prompted Setup.json` ([examples](Answers/Examples)).
 - **Unattended** (in the wizard or on the command line) asks nothing. Every answer must then be filled in, otherwise the restore stops before changing anything.

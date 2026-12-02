@@ -5,8 +5,8 @@
 .DESCRIPTION
     Includes selected shared sections and fixed-source CopyFilesFolders
     templates with FillPlaceholders. Does not prompt, restore or copy files.
-    Null values must be filled with strings (or numbers for {{prefix:...}}
-    and {{number:...}}) before an unattended restore.
+    Null values must be filled with strings (or numbers for {{ipv4prefix:...}},
+    {{ipv6prefix:...}} and {{number:...}}) before an unattended restore.
 .PARAMETER ConfigurationFile
     Configuration template, relative to the USB root unless absolute.
 .PARAMETER AnswerFile

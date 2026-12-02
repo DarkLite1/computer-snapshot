@@ -16,7 +16,8 @@
     remaining entries are still copied.
 
     With FillPlaceholders, a text file is copied with its {{input:...}},
-    {{ipv4:...}}, {{prefix:...}} and {{number:...}} placeholders replaced by
+    {{ipv4address:...}}, {{ipv4prefix:...}}, {{ipv6address:...}},
+    {{ipv6prefix:...}} and {{number:...}} placeholders replaced by
     the answers given at the start of the restore, in PlaceholderValues. The
     file keeps its encoding. When To is an existing folder, the file is
     written into it under its own name.
@@ -104,7 +105,10 @@ function Copy-FilledFileHC {
 
     $skip = $encoding.GetPreamble().Length
     $text = $encoding.GetString($bytes, $skip, $bytes.Length - $skip)
-    $pattern = '\{\{(?:input|ipv4|prefix|number):[^{}\r\n]+\}\}'
+    $pattern = (
+        '\{\{(?:input|ipv4address|ipv4prefix|ipv6address|ipv6prefix|number):' +
+        '[^{}\r\n]+\}\}'
+    )
     $placeholders = @(
         [regex]::Matches($text, $pattern) | ForEach-Object { $_.Value }
     )

@@ -519,6 +519,16 @@ Describe 'Finding the card and IPv4 settings' {
         Mock Get-NetIPInterface { [pscustomobject]@{ Dhcp = $fakeIPv4.Dhcp } }
         Mock Get-NetIPAddress { $fakeIPv4.Addresses }
         Mock Get-NetRoute { $fakeIPv4.Routes }
+        # These cards have no IPv6 settings, unless a test mocks them
+        Mock Get-NetIPInterface {} -ParameterFilter {
+            $AddressFamily -eq 'IPv6'
+        }
+        Mock Get-NetIPAddress {} -ParameterFilter {
+            $AddressFamily -eq 'IPv6'
+        }
+        Mock Get-NetRoute {} -ParameterFilter {
+            $DestinationPrefix -eq '::/0'
+        }
         Mock Get-ItemProperty
         Mock Get-ItemProperty {
             [pscustomobject]@{ NameServer = $fakeIPv4.NameServer }
@@ -544,7 +554,7 @@ Describe 'Finding the card and IPv4 settings' {
         $data = @(
             [pscustomobject]@{
                 FindBy = [pscustomobject]@{ Name = 'Ethernet' }
-                Change = [pscustomobject]@{ IPSettings = $staticSettings }
+                Change = [pscustomobject]@{ IPv4Settings = $staticSettings }
             }
         )
 
@@ -603,7 +613,7 @@ Describe 'Finding the card and IPv4 settings' {
                 FindBy = [pscustomobject]@{
                     Description = 'Intel(R) Ethernet'
                 }
-                Change = [pscustomobject]@{ IPSettings = $staticSettings }
+                Change = [pscustomobject]@{ IPv4Settings = $staticSettings }
             }
         )
 
@@ -644,7 +654,7 @@ Describe 'Finding the card and IPv4 settings' {
         $data = @(
             [pscustomobject]@{
                 FindBy = [pscustomobject]@{ Description = 'Intel(R) Ethernet' }
-                Change = [pscustomobject]@{ IPSettings = $settings }
+                Change = [pscustomobject]@{ IPv4Settings = $settings }
             }
         )
 
@@ -665,7 +675,7 @@ Describe 'Finding the card and IPv4 settings' {
             [pscustomobject]@{
                 FindBy = [pscustomobject]@{ Name = 'Ethernet' }
                 Change = [pscustomobject]@{
-                    IPSettings = [pscustomobject]@{ Dhcp = $true }
+                    IPv4Settings = [pscustomobject]@{ Dhcp = $true }
                 }
             }
         )
@@ -698,7 +708,7 @@ Describe 'Finding the card and IPv4 settings' {
             [pscustomobject]@{
                 FindBy = [pscustomobject]@{ Name = 'Ethernet' }
                 Change = [pscustomobject]@{
-                    IPSettings = [pscustomobject]@{ Dhcp = $true }
+                    IPv4Settings = [pscustomobject]@{ Dhcp = $true }
                 }
             }
         )
@@ -720,7 +730,7 @@ Describe 'Finding the card and IPv4 settings' {
             [pscustomobject]@{
                 FindBy = [pscustomobject]@{ Name = 'Ethernet' }
                 Change = [pscustomobject]@{
-                    IPSettings = [pscustomobject]@{
+                    IPv4Settings = [pscustomobject]@{
                         Dhcp       = $true
                         DNSServers = @('10.75.38.23', '10.75.38.22')
                     }
@@ -754,7 +764,7 @@ Describe 'Finding the card and IPv4 settings' {
             [pscustomobject]@{
                 FindBy = [pscustomobject]@{ Name = 'Ethernet' }
                 Change = [pscustomobject]@{
-                    IPSettings = [pscustomobject]@{ Dhcp = $true }
+                    IPv4Settings = [pscustomobject]@{ Dhcp = $true }
                 }
             }
         )
@@ -1209,7 +1219,7 @@ Describe 'Finding the card and IPv4 settings' {
         'DHCP card as Dhcp true') {
         Mock Get-NetIPInterface {
             [pscustomobject]@{ Dhcp = 'Disabled' }
-        } -ParameterFilter { $InterfaceIndex -eq 7 }
+        } -ParameterFilter { $InterfaceIndex -eq 7 -and $AddressFamily -eq 'IPv4' }
         Mock Get-NetIPAddress {
             [pscustomobject]@{
                 IPAddress    = '10.20.67.2'
@@ -1221,10 +1231,10 @@ Describe 'Finding the card and IPv4 settings' {
                 PrefixLength = 24
                 PrefixOrigin = 'Manual'
             }
-        } -ParameterFilter { $InterfaceIndex -eq 7 }
+        } -ParameterFilter { $InterfaceIndex -eq 7 -and $AddressFamily -eq 'IPv4' }
         Mock Get-NetRoute {
             [pscustomobject]@{ NextHop = '10.20.67.254' }
-        } -ParameterFilter { $InterfaceIndex -eq 7 }
+        } -ParameterFilter { $InterfaceIndex -eq 7 -and $DestinationPrefix -eq '0.0.0.0/0' }
         $fakeIPv4.NameServer = '10.75.38.23,10.75.38.22'
 
         $result = . $scriptPath -Action Export -RootFolder $TestDrive
@@ -1235,18 +1245,18 @@ Describe 'Finding the card and IPv4 settings' {
         Where-Object { $_.Change.NewName -eq 'Ethernet' }
         $static.FindBy.Description | Should -Be 'Intel(R) Ethernet'
         @($static.FindBy.Keys) | Should -Be @('Description')
-        $static.Change.IPSettings.IPAddress | Should -Be (
-            "{{ipv4:IP address of network card 'Ethernet' (was 10.20.67.2)}}"
+        $static.Change.IPv4Settings.IPAddress | Should -Be (
+            "{{ipv4address:IP address of network card 'Ethernet' (was 10.20.67.2)}}"
         )
-        $static.Change.IPSettings.PrefixLength | Should -Be 24
-        $static.Change.IPSettings.DefaultGateway |
+        $static.Change.IPv4Settings.PrefixLength | Should -Be 24
+        $static.Change.IPv4Settings.DefaultGateway |
         Should -Be '10.20.67.254'
-        $static.Change.IPSettings.DNSServers |
+        $static.Change.IPv4Settings.DNSServers |
         Should -Be @('10.75.38.23', '10.75.38.22')
 
         $dhcp = (
             $result.Data | Where-Object { $_.Change.NewName -eq 'Wi-Fi' }
-        ).Change.IPSettings
+        ).Change.IPv4Settings
         $dhcp.Dhcp | Should -BeTrue
         @($dhcp.Keys) | Should -Not -Contain 'IPAddress'
 
@@ -1263,7 +1273,7 @@ Describe 'Finding the card and IPv4 settings' {
         'the first one listed') {
         Mock Get-NetIPInterface {
             [pscustomobject]@{ Dhcp = 'Disabled' }
-        } -ParameterFilter { $InterfaceIndex -eq 7 }
+        } -ParameterFilter { $InterfaceIndex -eq 7 -and $AddressFamily -eq 'IPv4' }
         Mock Get-NetIPAddress {
             [pscustomobject]@{
                 IPAddress    = '172.16.0.5'
@@ -1275,18 +1285,18 @@ Describe 'Finding the card and IPv4 settings' {
                 PrefixLength = 24
                 PrefixOrigin = 'Manual'
             }
-        } -ParameterFilter { $InterfaceIndex -eq 7 }
+        } -ParameterFilter { $InterfaceIndex -eq 7 -and $AddressFamily -eq 'IPv4' }
         Mock Get-NetRoute {
             [pscustomobject]@{ NextHop = '10.20.67.254' }
-        } -ParameterFilter { $InterfaceIndex -eq 7 }
+        } -ParameterFilter { $InterfaceIndex -eq 7 -and $DestinationPrefix -eq '0.0.0.0/0' }
 
         $result = . $scriptPath -Action Export -RootFolder $TestDrive
 
         $static = (
             $result.Data | Where-Object { $_.Change.NewName -eq 'Ethernet' }
-        ).Change.IPSettings
+        ).Change.IPv4Settings
         $static.IPAddress | Should -Be (
-            "{{ipv4:IP address of network card 'Ethernet' (was 10.20.67.3)}}"
+            "{{ipv4address:IP address of network card 'Ethernet' (was 10.20.67.3)}}"
         )
         $static.DefaultGateway | Should -Be '10.20.67.254'
         $result.Messages | Should -Contain (
@@ -1297,9 +1307,13 @@ Describe 'Finding the card and IPv4 settings' {
     It 'exports no IP settings for a card with neither DHCP nor an address' {
         Mock Get-NetIPInterface {
             [pscustomobject]@{ Dhcp = 'Disabled' }
-        } -ParameterFilter { $InterfaceIndex -eq 7 }
-        Mock Get-NetIPAddress {} -ParameterFilter { $InterfaceIndex -eq 7 }
-        Mock Get-NetRoute {} -ParameterFilter { $InterfaceIndex -eq 7 }
+        } -ParameterFilter { $InterfaceIndex -eq 7 -and $AddressFamily -eq 'IPv4' }
+        Mock Get-NetIPAddress {} -ParameterFilter {
+            $InterfaceIndex -eq 7 -and $AddressFamily -eq 'IPv4'
+        }
+        Mock Get-NetRoute {} -ParameterFilter {
+            $InterfaceIndex -eq 7 -and $DestinationPrefix -eq '0.0.0.0/0'
+        }
         $fakeIPv4.NameServer = '10.75.38.23'
 
         $result = . $scriptPath -Action Export -RootFolder $TestDrive
@@ -1307,20 +1321,20 @@ Describe 'Finding the card and IPv4 settings' {
         $unconfigured = (
             $result.Data | Where-Object { $_.Change.NewName -eq 'Ethernet' }
         ).Change
-        @($unconfigured.Keys) | Should -Not -Contain 'IPSettings'
+        @($unconfigured.Keys) | Should -Not -Contain 'IPv4Settings'
         $result.Errors.Count | Should -Be 0
     }
     It 'exports a static address placeholder that New answer file.ps1 lists' {
         Mock Get-NetIPInterface {
             [pscustomobject]@{ Dhcp = 'Disabled' }
-        } -ParameterFilter { $InterfaceIndex -eq 7 }
+        } -ParameterFilter { $InterfaceIndex -eq 7 -and $AddressFamily -eq 'IPv4' }
         Mock Get-NetIPAddress {
             [pscustomobject]@{
                 IPAddress    = '192.168.1.20'
                 PrefixLength = 24
                 PrefixOrigin = 'Manual'
             }
-        } -ParameterFilter { $InterfaceIndex -eq 7 }
+        } -ParameterFilter { $InterfaceIndex -eq 7 -and $AddressFamily -eq 'IPv4' }
 
         $result = . $scriptPath -Action Export -RootFolder $TestDrive
 
@@ -1345,7 +1359,7 @@ Describe 'Finding the card and IPv4 settings' {
             Get-Content -LiteralPath $fakeAnswerPath -Raw | ConvertFrom-Json
         ).Answers
         @($answers.PSObject.Properties.Name) | Should -Be @(
-            "{{ipv4:IP address of network card 'Ethernet' (was 192.168.1.20)}}"
+            "{{ipv4address:IP address of network card 'Ethernet' (was 192.168.1.20)}}"
         )
     }
     It ('exports the category and DNS suffix of each card by interface ' +
@@ -1379,14 +1393,14 @@ Describe 'Finding the card and IPv4 settings' {
         }
         Mock Get-NetIPInterface {
             [pscustomobject]@{ Dhcp = 'Disabled' }
-        } -ParameterFilter { $InterfaceIndex -eq 7 }
+        } -ParameterFilter { $InterfaceIndex -eq 7 -and $AddressFamily -eq 'IPv4' }
         Mock Get-NetIPAddress {
             [pscustomobject]@{
                 IPAddress    = '192.168.1.20'
                 PrefixLength = 24
                 PrefixOrigin = 'Manual'
             }
-        } -ParameterFilter { $InterfaceIndex -eq 7 }
+        } -ParameterFilter { $InterfaceIndex -eq 7 -and $AddressFamily -eq 'IPv4' }
 
         $result = . $scriptPath -Action Export -RootFolder $TestDrive
 
@@ -1396,8 +1410,12 @@ Describe 'Finding the card and IPv4 settings' {
         $ethernet.DnsSuffix | Should -Be 'lan.example'
         $wifi.NetworkCategory | Should -Be 'Public'
         $wifi.DnsSuffix | Should -Be 'wifi.example'
-        Should -Invoke Get-NetIPInterface -Times 2 -Exactly
-        Should -Invoke Get-NetIPAddress -Times 2 -Exactly
+        Should -Invoke Get-NetIPInterface -Times 2 -Exactly -ParameterFilter {
+            $AddressFamily -eq 'IPv4'
+        }
+        Should -Invoke Get-NetIPAddress -Times 2 -Exactly -ParameterFilter {
+            $AddressFamily -eq 'IPv4'
+        }
     }
     It ('exports the category as text, and as empty text for a card ' +
         'without a connection profile') {
@@ -1502,9 +1520,9 @@ Describe 'DNS registration, NetBIOS and IPv6' {
                 "for network card 'LAN'")
             ("Turned on 'Use this connection's DNS suffix in DNS " +
                 "registration' for network card 'LAN'")
+            "Disabled IPv6 on network card 'LAN'"
             ("Changed NetBIOS over TCP/IP of network card 'LAN' from " +
                 "'Default' to 'Disabled'")
-            "Disabled IPv6 on network card 'LAN'"
         )
     }
     It 'changes nothing when the settings are already correct' {
@@ -1538,7 +1556,7 @@ Describe 'DNS registration, NetBIOS and IPv6' {
         $result = . $scriptPath @importParams
 
         $result.Errors.Count | Should -Be 0 -Because ($result.Errors -join '; ')
-        Should -Invoke Get-NetAdapterBinding -Times 2 -Exactly -ParameterFilter {
+        Should -Invoke Get-NetAdapterBinding -Times 3 -Exactly -ParameterFilter {
             $InterfaceDescription -eq $expected
         }
         Should -Invoke Disable-NetAdapterBinding -Times 1 -Exactly -ParameterFilter {
@@ -1673,7 +1691,7 @@ Describe 'Keeping the old IPv4 settings when a change fails' {
             [pscustomobject]@{
                 FindBy = [pscustomobject]@{ Name = 'Ethernet' }
                 Change = [pscustomobject]@{
-                    IPSettings = $fakeStaticSettings
+                    IPv4Settings = $fakeStaticSettings
                 }
             }
         )
@@ -1715,7 +1733,7 @@ Describe 'Keeping the old IPv4 settings when a change fails' {
         'with the old address') {
         $fakeCard.DropRoutes = $true
         $fakeCard.FailAddresses = @()
-        $fakeData[0].Change.IPSettings.IPAddress = '10.20.67.5'
+        $fakeData[0].Change.IPv4Settings.IPAddress = '10.20.67.5'
 
         $result = . $scriptPath -Action Import -Data $fakeData -RootFolder $TestDrive
 
@@ -1727,7 +1745,7 @@ Describe 'Keeping the old IPv4 settings when a change fails' {
         'the shared default route') {
         $fakeCard.DropRoutes = $true
         $fakeCard.FailDns = $true
-        $fakeData[0].Change.IPSettings.IPAddress = '10.20.67.5'
+        $fakeData[0].Change.IPv4Settings.IPAddress = '10.20.67.5'
         $fakeDnsServers = @{
             NotePropertyName  = 'DNSServers'
             NotePropertyValue = @('10.99.99.99')
@@ -1794,7 +1812,7 @@ Describe 'Keeping the old IPv4 settings when a change fails' {
         }
         $fakeStaticSettings | Add-Member @fakeDnsServers
 
-        $fakeData[0].Change.IPSettings.IPAddress = '10.20.67.5'
+        $fakeData[0].Change.IPv4Settings.IPAddress = '10.20.67.5'
 
         $importParams = @{
             Action     = 'Import'
@@ -1853,7 +1871,7 @@ Describe 'Keeping the old IPv4 settings when a change fails' {
     }
     It 'restores the static settings when switching to DHCP fails' {
         $fakeCard.FailDhcp = $true
-        $fakeData[0].Change.IPSettings = [pscustomobject]@{ Dhcp = $true }
+        $fakeData[0].Change.IPv4Settings = [pscustomobject]@{ Dhcp = $true }
 
         $importParams = @{
             Action     = 'Import'
@@ -1879,5 +1897,806 @@ Describe 'Keeping the old IPv4 settings when a change fails' {
         $fakeCard.Addresses.IPAddress | Should -Be @('10.20.67.2')
         $fakeCard.Gateways | Should -Be @('10.20.67.254')
         $fakeCard.NameServer | Should -Be '10.75.38.23'
+    }
+}
+
+Describe 'IPv6 settings and the IPv4 and IPv6 protocols' {
+    BeforeAll {
+        $scriptPath = "$PSScriptRoot\..\Scripts\Network cards import export.ps1"
+        function Get-NetBiosSettingHC { param($Adapter) }
+        function Set-NetBiosSettingHC { param($Adapter, $Setting) }
+    }
+    BeforeEach {
+        Mock Get-NetAdapter {
+            [pscustomobject]@{
+                Name                 = 'Ethernet'
+                InterfaceDescription = 'Intel(R) Ethernet'
+                InterfaceIndex       = 7
+                InterfaceGuid        = '{GUID-7}'
+            }
+        }
+        Mock Get-DnsClient
+        Mock Get-NetConnectionProfile
+        Mock Get-NetBiosSettingHC { 'Default' }
+        Mock Set-NetBiosSettingHC
+
+        # One card with an IPv4 and an IPv6 side that change as the mocked
+        # cmdlets are called. The IPv6 side starts automatic: a link-local
+        # address and an address from a router advertisement, which are not
+        # settings of the card.
+        $card = @{
+            IPv4          = @{
+                Present         = $true
+                Dhcp            = 'Enabled'
+                RouterDiscovery = 'Disabled'
+                Addresses       = @(
+                    [pscustomobject]@{
+                        IPAddress    = '192.168.1.50'
+                        PrefixLength = 24
+                        PrefixOrigin = 'Dhcp'
+                    }
+                )
+                Routes          = @(
+                    [pscustomobject]@{
+                        NextHop  = '192.168.1.1'
+                        Protocol = 'NetMgmt'
+                    }
+                )
+                NameServer      = ''
+            }
+            IPv6          = @{
+                Present         = $true
+                Dhcp            = 'Enabled'
+                RouterDiscovery = 'Enabled'
+                Addresses       = @(
+                    [pscustomobject]@{
+                        IPAddress    = 'fe80::1234'
+                        PrefixLength = 64
+                        PrefixOrigin = 'WellKnown'
+                    }
+                    [pscustomobject]@{
+                        IPAddress    = '2001:db8:1::5'
+                        PrefixLength = 64
+                        PrefixOrigin = 'RouterAdvertisement'
+                    }
+                )
+                Routes          = @(
+                    [pscustomobject]@{
+                        NextHop  = 'fe80::1'
+                        Protocol = 'RouterAdvertisement'
+                    }
+                )
+                NameServer      = ''
+            }
+            Bindings      = @{ ms_tcpip = $true; ms_tcpip6 = $true }
+            Calls         = [System.Collections.Generic.List[string]]::new()
+            FailAddresses = @()
+            FailMode      = ''
+        }
+        $staticIPv6 = @{
+            Present         = $true
+            Dhcp            = 'Disabled'
+            RouterDiscovery = 'Disabled'
+            Addresses       = @(
+                [pscustomobject]@{
+                    IPAddress    = 'fe80::1234'
+                    PrefixLength = 64
+                    PrefixOrigin = 'WellKnown'
+                }
+                [pscustomobject]@{
+                    IPAddress    = '2001:db8:10::10'
+                    PrefixLength = 64
+                    PrefixOrigin = 'Manual'
+                }
+            )
+            Routes          = @(
+                [pscustomobject]@{ NextHop = 'fe80::1'; Protocol = 'NetMgmt' }
+            )
+            NameServer      = '2001:db8::53'
+        }
+
+        Mock Get-NetIPInterface {
+            # The parameter is an enum, not text
+            $side = $card[[string]$AddressFamily]
+            if ($side.Present) {
+                [pscustomobject]@{
+                    Dhcp            = $side.Dhcp
+                    RouterDiscovery = $side.RouterDiscovery
+                }
+            }
+        }
+        Mock Get-NetIPAddress { $card[[string]$AddressFamily].Addresses }
+        Mock Get-NetRoute {
+            $family = if ($DestinationPrefix -eq '::/0') { 'IPv6' }
+            else { 'IPv4' }
+            $card.$family.Routes
+        }
+        Mock Get-ItemProperty
+        Mock Get-ItemProperty {
+            [pscustomobject]@{ NameServer = $card.IPv4.NameServer }
+        } -ParameterFilter {
+            $LiteralPath -like '*\Tcpip\Parameters\Interfaces\{GUID-7}'
+        }
+        Mock Get-ItemProperty {
+            [pscustomobject]@{ NameServer = $card.IPv6.NameServer }
+        } -ParameterFilter {
+            $LiteralPath -like '*\Tcpip6\Parameters\Interfaces\{GUID-7}'
+        }
+        Mock Set-NetIPInterface {
+            $side = $card[[string]$AddressFamily]
+            $card.Calls.Add("mode $AddressFamily $Dhcp $RouterDiscovery")
+            if ($card.FailMode -and $Dhcp -eq $card.FailMode) {
+                throw "$AddressFamily DHCP is blocked"
+            }
+            $side.Dhcp = [string]$Dhcp
+            if ($RouterDiscovery) {
+                $side.RouterDiscovery = [string]$RouterDiscovery
+            }
+        }
+        Mock Remove-NetIPAddress {
+            if ($IPAddress) {
+                $family = if ($IPAddress -like '*:*') { 'IPv6' } else { 'IPv4' }
+                $card.$family.Addresses = @(
+                    $card.$family.Addresses |
+                    Where-Object { $_.IPAddress -ne $IPAddress }
+                )
+            }
+            else {
+                $card[[string]$AddressFamily].Addresses = @()
+            }
+        }
+        Mock Remove-NetRoute {
+            $family = if ($DestinationPrefix -eq '::/0') { 'IPv6' }
+            else { 'IPv4' }
+            if (-not @($card.$family.Routes).Count) {
+                throw 'No matching MSFT_NetRoute objects found'
+            }
+            $card.$family.Routes = @(
+                $card.$family.Routes |
+                Where-Object { $NextHop -and $_.NextHop -ne $NextHop }
+            )
+        }
+        Mock New-NetIPAddress {
+            $side = $card[[string]$AddressFamily]
+            if ($card.FailAddresses -contains $IPAddress) {
+                throw "The address $IPAddress is already in use"
+            }
+            $side.Addresses += [pscustomobject]@{
+                IPAddress    = $IPAddress
+                PrefixLength = $PrefixLength
+                PrefixOrigin = 'Manual'
+            }
+            if ($DefaultGateway) {
+                $side.Routes += [pscustomobject]@{
+                    NextHop  = $DefaultGateway
+                    Protocol = 'NetMgmt'
+                }
+            }
+        }
+        Mock New-NetRoute {
+            $family = if ($DestinationPrefix -eq '::/0') { 'IPv6' }
+            else { 'IPv4' }
+            $card.$family.Routes += [pscustomobject]@{
+                NextHop  = $NextHop
+                Protocol = 'NetMgmt'
+            }
+        }
+        Mock Set-DnsClientServerAddress {
+            if ($ResetServerAddresses) {
+                $card.IPv4.NameServer = ''
+                $card.IPv6.NameServer = ''
+                return
+            }
+            $card.IPv4.NameServer = @(
+                $ServerAddresses | Where-Object { $_ -notlike '*:*' }
+            ) -join ','
+            $card.IPv6.NameServer = @(
+                $ServerAddresses | Where-Object { $_ -like '*:*' }
+            ) -join ','
+        }
+        Mock Get-NetAdapterBinding {
+            [pscustomobject]@{ Enabled = $card.Bindings[$ComponentID] }
+        }
+        Mock Enable-NetAdapterBinding {
+            $card.Calls.Add("binding $ComponentID on")
+            $card.Bindings[$ComponentID] = $true
+            if ($ComponentID -eq 'ms_tcpip6') { $card.IPv6.Present = $true }
+        }
+        Mock Disable-NetAdapterBinding {
+            $card.Calls.Add("binding $ComponentID off")
+            $card.Bindings[$ComponentID] = $false
+        }
+
+        $importCard = {
+            param($change)
+            . $scriptPath -Action Import -RootFolder $TestDrive -Data @(
+                [pscustomobject]@{
+                    FindBy = [pscustomobject]@{ Name = 'Ethernet' }
+                    Change = [pscustomobject]$change
+                }
+            )
+        }
+    }
+    Context 'Applying IPv6Settings' {
+        It ('gives an automatic card a static IPv6 address, gateway and ' +
+            'DNS servers, and leaves IPv4 and the link-local address alone') {
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{
+                    IPAddress      = '2001:db8:10::10'
+                    PrefixLength   = 64
+                    DefaultGateway = 'fe80::1'
+                    DNSServers     = @('2001:db8::53', '2001:db8::54')
+                }
+            }
+
+            $result.Errors.Count | Should -Be 0 -Because (
+                $result.Errors -join '; '
+            )
+            $result.Messages | Should -Be @(
+                ("Network card 'Ethernet' now has the static IPv6 address " +
+                    '2001:db8:10::10/64 with default gateway fe80::1')
+                ("Network card 'Ethernet' now uses the IPv6 DNS servers " +
+                    '2001:db8::53, 2001:db8::54')
+            )
+            Should -Invoke Set-NetIPInterface -Times 1 -Exactly `
+                -ParameterFilter {
+                $InterfaceIndex -eq 7 -and $AddressFamily -eq 'IPv6' -and
+                $Dhcp -eq 'Disabled' -and $RouterDiscovery -eq 'Disabled'
+            }
+            Should -Invoke New-NetIPAddress -Times 1 -Exactly -ParameterFilter {
+                $InterfaceIndex -eq 7 -and $AddressFamily -eq 'IPv6' -and
+                $IPAddress -eq '2001:db8:10::10' -and
+                $PrefixLength -eq 64 -and $DefaultGateway -eq 'fe80::1'
+            }
+            Should -Invoke Set-DnsClientServerAddress -Times 1 -Exactly `
+                -ParameterFilter {
+                ($ServerAddresses -join ',') -eq '2001:db8::53,2001:db8::54'
+            }
+            Should -Invoke Remove-NetIPAddress -Times 0 -Exactly
+            Should -Invoke Get-NetIPInterface -Times 0 -Exactly `
+                -ParameterFilter { $AddressFamily -eq 'IPv4' }
+            Should -Invoke Set-NetIPInterface -Times 0 -Exactly `
+                -ParameterFilter { $AddressFamily -eq 'IPv4' }
+            $card.IPv6.Addresses.IPAddress | Should -Contain 'fe80::1234'
+        }
+        It ('changes nothing when the static IPv6 settings are already ' +
+            'correct, however the addresses are spelled') {
+            $card.IPv6 = $staticIPv6
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{
+                    IPAddress      = '2001:0DB8:10:0::10'
+                    PrefixLength   = 64
+                    DefaultGateway = 'FE80::1'
+                    DNSServers     = @('2001:DB8::53')
+                }
+            }
+
+            $result.Errors.Count | Should -Be 0
+            $result.Messages | Should -Be @(
+                "Network card 'Ethernet' is already correct"
+            )
+            Should -Invoke Set-NetIPInterface -Times 0 -Exactly
+            Should -Invoke New-NetIPAddress -Times 0 -Exactly
+            Should -Invoke Remove-NetIPAddress -Times 0 -Exactly
+            Should -Invoke Set-DnsClientServerAddress -Times 0 -Exactly
+        }
+        It ('replaces the static IPv6 address and gateway, and removes only ' +
+            'the static address') {
+            $card.IPv6 = $staticIPv6
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{
+                    IPAddress      = '2001:db8:20::20'
+                    PrefixLength   = 48
+                    DefaultGateway = '2001:db8:20::1'
+                }
+            }
+
+            $result.Errors.Count | Should -Be 0 -Because (
+                $result.Errors -join '; '
+            )
+            Should -Invoke Remove-NetIPAddress -Times 1 -Exactly `
+                -ParameterFilter { $IPAddress -eq '2001:db8:10::10' }
+            Should -Invoke Remove-NetRoute -Times 1 -Exactly -ParameterFilter {
+                $DestinationPrefix -eq '::/0'
+            }
+            Should -Invoke Set-NetIPInterface -Times 0 -Exactly
+            $card.IPv6.Addresses.IPAddress |
+            Should -Be @('fe80::1234', '2001:db8:20::20')
+            $card.IPv6.Routes.NextHop | Should -Be @('2001:db8:20::1')
+            # DNS stays as it was without DNSServers
+            Should -Invoke Set-DnsClientServerAddress -Times 0 -Exactly
+        }
+        It ('switches a static IPv6 card to automatic addresses and makes ' +
+            'only its own DNS servers automatic') {
+            $card.IPv6 = $staticIPv6
+            $card.IPv4.NameServer = '10.1.1.1'
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{ Dhcp = $true }
+            }
+
+            $result.Errors.Count | Should -Be 0 -Because (
+                $result.Errors -join '; '
+            )
+            $result.Messages | Should -Be @(
+                "Network card 'Ethernet' now gets its IPv6 addresses " +
+                'automatically'
+                "Network card 'Ethernet' now gets its IPv6 DNS servers " +
+                'from DHCP'
+            )
+            Should -Invoke Remove-NetIPAddress -Times 1 -Exactly `
+                -ParameterFilter { $IPAddress -eq '2001:db8:10::10' }
+            Should -Invoke Set-NetIPInterface -Times 1 -Exactly `
+                -ParameterFilter {
+                $AddressFamily -eq 'IPv6' -and $Dhcp -eq 'Enabled' -and
+                $RouterDiscovery -eq 'Enabled'
+            }
+            # The reset clears both families, so IPv4 is set again
+            Should -Invoke Set-DnsClientServerAddress -Times 1 -Exactly `
+                -ParameterFilter { $ResetServerAddresses }
+            Should -Invoke Set-DnsClientServerAddress -Times 1 -Exactly `
+                -ParameterFilter { ($ServerAddresses -join ',') -eq '10.1.1.1' }
+            $card.IPv4.NameServer | Should -Be '10.1.1.1'
+            $card.IPv6.NameServer | Should -Be ''
+            $card.IPv6.Addresses.IPAddress | Should -Contain 'fe80::1234'
+        }
+        It ('turns router advertisements on for a card that has DHCPv6 but ' +
+            'ignores them') {
+            $card.IPv6.RouterDiscovery = 'Disabled'
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{ Dhcp = $true }
+            }
+
+            $result.Errors.Count | Should -Be 0
+            Should -Invoke Set-NetIPInterface -Times 1 -Exactly `
+                -ParameterFilter {
+                $AddressFamily -eq 'IPv6' -and $RouterDiscovery -eq 'Enabled'
+            }
+            $card.IPv6.RouterDiscovery | Should -Be 'Enabled'
+        }
+        It 'leaves an automatic IPv6 card alone when it should be automatic' {
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{ Dhcp = $true }
+            }
+
+            $result.Messages | Should -Be @(
+                "Network card 'Ethernet' is already correct"
+            )
+            Should -Invoke Set-NetIPInterface -Times 0 -Exactly
+        }
+        It 'reports a card whose IPv6 is off, without touching IPv4' {
+            $card.IPv6.Present = $false
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{ Dhcp = $true }
+            }
+
+            $result.Errors | Should -Be @(
+                "Failed to configure network card 'Ethernet': the card has " +
+                'no IPv6 settings'
+            )
+            Should -Invoke Set-NetIPInterface -Times 0 -Exactly
+        }
+    }
+    Context 'DNS servers of one IP family' {
+        It 'keeps the IPv4 DNS servers when setting IPv6 DNS servers' {
+            $card.IPv4.NameServer = '10.1.1.1'
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{
+                    Dhcp       = $true
+                    DNSServers = @('2001:db8::53')
+                }
+            }
+
+            $result.Errors.Count | Should -Be 0
+            $result.Messages | Should -Be @(
+                "Network card 'Ethernet' now uses the IPv6 DNS servers " +
+                '2001:db8::53'
+            )
+            Should -Invoke Set-DnsClientServerAddress -Times 1 -Exactly `
+                -ParameterFilter {
+                ($ServerAddresses -join ',') -eq '10.1.1.1,2001:db8::53'
+            }
+            $card.IPv4.NameServer | Should -Be '10.1.1.1'
+            $card.IPv6.NameServer | Should -Be '2001:db8::53'
+        }
+        It 'keeps the IPv6 DNS servers when setting IPv4 DNS servers' {
+            $card.IPv6.NameServer = '2001:db8::53'
+            $result = & $importCard @{
+                IPv4Settings = [pscustomobject]@{
+                    Dhcp       = $true
+                    DNSServers = @('10.2.2.2')
+                }
+            }
+
+            $result.Errors.Count | Should -Be 0
+            $result.Messages | Should -Be @(
+                "Network card 'Ethernet' now uses the DNS servers 10.2.2.2"
+            )
+            Should -Invoke Set-DnsClientServerAddress -Times 1 -Exactly `
+                -ParameterFilter {
+                ($ServerAddresses -join ',') -eq '10.2.2.2,2001:db8::53'
+            }
+            $card.IPv6.NameServer | Should -Be '2001:db8::53'
+        }
+        It 'makes only the IPv6 DNS servers automatic with an empty list' {
+            $card.IPv4.NameServer = '10.1.1.1'
+            $card.IPv6.NameServer = '2001:db8::53'
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{
+                    Dhcp       = $true
+                    DNSServers = @()
+                }
+            }
+
+            $result.Errors.Count | Should -Be 0
+            $result.Messages | Should -Be @(
+                "Network card 'Ethernet' now gets its IPv6 DNS servers " +
+                'automatically'
+            )
+            $card.IPv4.NameServer | Should -Be '10.1.1.1'
+            $card.IPv6.NameServer | Should -Be ''
+        }
+        It 'does not set IPv6 DNS servers that are already in use' {
+            $card.IPv6.NameServer = '2001:db8::53'
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{
+                    Dhcp       = $true
+                    DNSServers = @('2001:DB8:0::53')
+                }
+            }
+
+            $result.Messages | Should -Be @(
+                "Network card 'Ethernet' is already correct"
+            )
+            Should -Invoke Set-DnsClientServerAddress -Times 0 -Exactly
+        }
+    }
+    Context 'Keeping the old IPv6 settings when a change fails' {
+        It 'adds the old static IPv6 address and gateway back' {
+            $card.IPv6 = $staticIPv6
+            $card.FailAddresses = @('2001:db8:10::99')
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{
+                    IPAddress      = '2001:db8:10::99'
+                    PrefixLength   = 64
+                    DefaultGateway = 'fe80::1'
+                }
+            }
+
+            $result.Errors | Should -Be @(
+                "Failed to configure network card 'Ethernet': the static " +
+                'address 2001:db8:10::99/64 could not be set: The address ' +
+                '2001:db8:10::99 is already in use; the previous IPv6 ' +
+                'settings were restored'
+            )
+            $card.IPv6.Dhcp | Should -Be 'Disabled'
+            $card.IPv6.RouterDiscovery | Should -Be 'Disabled'
+            $card.IPv6.Addresses.IPAddress |
+            Should -Be @('fe80::1234', '2001:db8:10::10')
+            $card.IPv6.Routes.NextHop | Should -Be @('fe80::1')
+            Should -Invoke New-NetRoute -Times 1 -Exactly -ParameterFilter {
+                $DestinationPrefix -eq '::/0' -and $NextHop -eq 'fe80::1'
+            }
+        }
+        It 'turns automatic IPv6 and router advertisements on again' {
+            $card.FailAddresses = @('2001:db8:10::10')
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{
+                    IPAddress    = '2001:db8:10::10'
+                    PrefixLength = 64
+                }
+            }
+
+            $result.Errors[0] | Should -BeLike (
+                '*the static address 2001:db8:10::10/64 could not be set: *; ' +
+                'the previous IPv6 settings were restored'
+            )
+            $card.IPv6.Dhcp | Should -Be 'Enabled'
+            $card.IPv6.RouterDiscovery | Should -Be 'Enabled'
+            Should -Invoke Set-NetIPInterface -Times 1 -Exactly `
+                -ParameterFilter {
+                $Dhcp -eq 'Enabled' -and $RouterDiscovery -eq 'Enabled'
+            }
+        }
+        It 'restores the static IPv6 settings when switching to automatic fails' {
+            $card.IPv6 = $staticIPv6
+            $card.FailMode = 'Enabled'
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{ Dhcp = $true }
+            }
+
+            $result.Errors | Should -Be @(
+                "Failed to configure network card 'Ethernet': DHCP could " +
+                'not be enabled: IPv6 DHCP is blocked; the previous IPv6 ' +
+                'settings were restored'
+            )
+            $card.IPv6.Dhcp | Should -Be 'Disabled'
+            $card.IPv6.Addresses.IPAddress |
+            Should -Be @('fe80::1234', '2001:db8:10::10')
+            $card.IPv6.Routes.NextHop | Should -Be @('fe80::1')
+        }
+        It ('puts the IPv6 DNS servers back, and keeps the IPv4 DNS ' +
+            'servers') {
+            $card.IPv6 = $staticIPv6
+            $card.IPv4.NameServer = '10.1.1.1'
+            Mock Set-DnsClientServerAddress {
+                if ($ServerAddresses -contains '2001:db8::99') {
+                    throw 'DNS server is not reachable'
+                }
+                $card.IPv4.NameServer = @(
+                    $ServerAddresses | Where-Object { $_ -notlike '*:*' }
+                ) -join ','
+                $card.IPv6.NameServer = @(
+                    $ServerAddresses | Where-Object { $_ -like '*:*' }
+                ) -join ','
+            }
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{
+                    IPAddress      = '2001:db8:10::10'
+                    PrefixLength   = 64
+                    DefaultGateway = 'fe80::1'
+                    DNSServers     = @('2001:db8::99')
+                }
+            }
+
+            $result.Errors | Should -Be @(
+                "Failed to configure network card 'Ethernet': the IPv6 DNS " +
+                'servers 2001:db8::99 could not be set: DNS server is not ' +
+                'reachable; the previous IPv6 settings were restored'
+            )
+            $card.IPv6.NameServer | Should -Be '2001:db8::53'
+            $card.IPv4.NameServer | Should -Be '10.1.1.1'
+        }
+        It 'skips the IPv6 settings when the IPv4 settings of the card fail' {
+            $card.FailAddresses = @('10.20.67.2')
+            $result = & $importCard @{
+                IPv4Settings = [pscustomobject]@{
+                    IPAddress    = '10.20.67.2'
+                    PrefixLength = 24
+                }
+                IPv6Settings = [pscustomobject]@{
+                    IPAddress    = '2001:db8:10::10'
+                    PrefixLength = 64
+                }
+            }
+
+            $result.Errors[0] | Should -BeLike (
+                "*the static address 10.20.67.2/24 could not be set: *; " +
+                'the previous IPv4 settings were restored'
+            )
+            $card.IPv4.Dhcp | Should -Be 'Enabled'
+            Should -Invoke Set-NetIPInterface -Times 0 -Exactly `
+                -ParameterFilter { $AddressFamily -eq 'IPv6' }
+        }
+    }
+    Context 'Applying IPv4Settings and IPv6Settings together' {
+        It 'applies IPv4 first, with IPv4 mode changes without router discovery' {
+            $result = & $importCard @{
+                IPv4Settings = [pscustomobject]@{
+                    IPAddress    = '10.20.67.2'
+                    PrefixLength = 24
+                }
+                IPv6Settings = [pscustomobject]@{
+                    IPAddress    = '2001:db8:10::10'
+                    PrefixLength = 64
+                }
+            }
+
+            $result.Errors.Count | Should -Be 0 -Because (
+                $result.Errors -join '; '
+            )
+            $result.Messages | Should -Be @(
+                "Network card 'Ethernet' now has the static IPv4 address " +
+                '10.20.67.2/24'
+                "Network card 'Ethernet' now has the static IPv6 address " +
+                '2001:db8:10::10/64'
+            )
+            $card.Calls | Should -Be @(
+                'mode IPv4 Disabled '
+                'mode IPv6 Disabled Disabled'
+            )
+        }
+    }
+    Context 'Turning IPv4 and IPv6 on or off' {
+        It 'turns each protocol off and says so' {
+            $result = & $importCard @{
+                IPv4Enabled = $false
+                IPv6Enabled = $false
+            }
+
+            $result.Errors.Count | Should -Be 0
+            $result.Messages | Should -Be @(
+                "Disabled IPv4 on network card 'Ethernet'"
+                "Disabled IPv6 on network card 'Ethernet'"
+            )
+            Should -Invoke Disable-NetAdapterBinding -Times 1 -Exactly `
+                -ParameterFilter {
+                $InterfaceDescription -eq 'Intel(R) Ethernet' -and
+                $ComponentID -eq 'ms_tcpip'
+            }
+            Should -Invoke Disable-NetAdapterBinding -Times 1 -Exactly `
+                -ParameterFilter { $ComponentID -eq 'ms_tcpip6' }
+        }
+        It 'turns IPv4 on again' {
+            $card.Bindings.ms_tcpip = $false
+            $result = & $importCard @{ IPv4Enabled = $true }
+
+            $result.Messages | Should -Be @(
+                "Enabled IPv4 on network card 'Ethernet'"
+            )
+            Should -Invoke Enable-NetAdapterBinding -Times 1 -Exactly `
+                -ParameterFilter { $ComponentID -eq 'ms_tcpip' }
+        }
+        It 'leaves a protocol that is already as wanted alone' {
+            $result = & $importCard @{
+                IPv4Enabled = $true
+                IPv6Enabled = $true
+            }
+
+            $result.Messages | Should -Be @(
+                "Network card 'Ethernet' is already correct"
+            )
+            Should -Invoke Enable-NetAdapterBinding -Times 0 -Exactly
+            Should -Invoke Disable-NetAdapterBinding -Times 0 -Exactly
+        }
+        It 'turns a protocol on before configuring it' {
+            $card.Bindings.ms_tcpip6 = $false
+            $card.IPv6.Present = $false
+            $result = & $importCard @{
+                IPv6Settings = [pscustomobject]@{
+                    IPAddress    = '2001:db8:10::10'
+                    PrefixLength = 64
+                }
+                IPv6Enabled  = $true
+            }
+
+            $result.Errors.Count | Should -Be 0 -Because (
+                $result.Errors -join '; '
+            )
+            $card.Calls | Should -Be @(
+                'binding ms_tcpip6 on'
+                'mode IPv6 Disabled Disabled'
+            )
+        }
+    }
+    Context 'Exporting IPv6 and the protocols' {
+        It ('exports a static IPv6 card with a placeholder, its gateway ' +
+            'and hand-set DNS, and ignores automatic addresses') {
+            $card.IPv6 = $staticIPv6
+            $card.IPv6.Addresses += [pscustomobject]@{
+                IPAddress    = '2001:db8:20::10'
+                PrefixLength = 64
+                PrefixOrigin = 'Manual'
+            }
+            $card.IPv6.Addresses += [pscustomobject]@{
+                IPAddress    = '2001:db8:99::99'
+                PrefixLength = 64
+                PrefixOrigin = 'RouterAdvertisement'
+            }
+
+            $result = . $scriptPath -Action Export -RootFolder $TestDrive
+
+            $result.Errors.Count | Should -Be 0
+            $change = @($result.Data)[0].Change
+            $change.IPv4Enabled | Should -BeTrue
+            $change.IPv6Enabled | Should -BeTrue
+            $change.IPv4Settings.Dhcp | Should -BeTrue
+            $change.IPv6Settings.IPAddress | Should -Be (
+                "{{ipv6address:IPv6 address of network card 'Ethernet' " +
+                '(was 2001:db8:10::10)}}'
+            )
+            $change.IPv6Settings.PrefixLength | Should -Be 64
+            $change.IPv6Settings.DefaultGateway | Should -Be 'fe80::1'
+            $change.IPv6Settings.DNSServers | Should -Be @('2001:db8::53')
+            @($change.IPv6Settings.Keys) | Should -Not -Contain 'Dhcp'
+            $result.Messages | Should -Be @(
+                'Exported Network cards'
+                ("Network card 'Ethernet' has the static IPv6 address " +
+                    '2001:db8:10::10; it was exported as a placeholder, so ' +
+                    'the restore asks for the address')
+                ("Network card 'Ethernet' has 2 IPv6 addresses; only " +
+                    '2001:db8:10::10 was exported')
+            )
+        }
+        It 'exports the IPv6 address on the subnet of the default gateway' {
+            $card.IPv6 = $staticIPv6
+            $card.IPv6.Addresses += [pscustomobject]@{
+                IPAddress    = '2001:db8:20::10'
+                PrefixLength = 64
+                PrefixOrigin = 'Manual'
+            }
+            $card.IPv6.Routes = @(
+                [pscustomobject]@{
+                    NextHop  = '2001:db8:20::1'
+                    Protocol = 'NetMgmt'
+                }
+            )
+
+            $result = . $scriptPath -Action Export -RootFolder $TestDrive
+
+            $settings = @($result.Data)[0].Change.IPv6Settings
+            $settings.IPAddress | Should -Be (
+                "{{ipv6address:IPv6 address of network card 'Ethernet' " +
+                '(was 2001:db8:20::10)}}'
+            )
+            $settings.DefaultGateway | Should -Be '2001:db8:20::1'
+        }
+        It 'exports automatic IPv6 as Dhcp true without the automatic addresses' {
+            $result = . $scriptPath -Action Export -RootFolder $TestDrive
+
+            $settings = @($result.Data)[0].Change.IPv6Settings
+            $settings.Dhcp | Should -BeTrue
+            @($settings.Keys) | Should -Be @('Dhcp')
+            $result.Messages | Should -Be @('Exported Network cards')
+        }
+        It 'does not export a router advertisement gateway as the gateway' {
+            $card.IPv6.Dhcp = 'Disabled'
+            $card.IPv6.RouterDiscovery = 'Disabled'
+            $card.IPv6.Addresses += [pscustomobject]@{
+                IPAddress    = '2001:db8:10::10'
+                PrefixLength = 64
+                PrefixOrigin = 'Manual'
+            }
+
+            $result = . $scriptPath -Action Export -RootFolder $TestDrive
+
+            $settings = @($result.Data)[0].Change.IPv6Settings
+            @($settings.Keys) | Should -Not -Contain 'DefaultGateway'
+        }
+        It 'exports no IPv6 settings for a card with IPv6 turned off' {
+            $card.Bindings.ms_tcpip6 = $false
+            $card.IPv6.Present = $false
+
+            $result = . $scriptPath -Action Export -RootFolder $TestDrive
+
+            $change = @($result.Data)[0].Change
+            $change.IPv6Enabled | Should -BeFalse
+            $change.IPv4Enabled | Should -BeTrue
+            @($change.Keys) | Should -Not -Contain 'IPv6Settings'
+            @($change.Keys) | Should -Contain 'IPv4Settings'
+        }
+        It 'exports no settings for an IPv6 side that was never set up' {
+            $card.IPv6.Dhcp = 'Disabled'
+            $card.IPv6.Addresses = @()
+            $card.IPv6.NameServer = '2001:db8::53'
+
+            $result = . $scriptPath -Action Export -RootFolder $TestDrive
+
+            @(@($result.Data)[0].Change.Keys) |
+            Should -Not -Contain 'IPv6Settings'
+        }
+        It ('exports a configuration that is valid and whose IPv6 ' +
+            'placeholder New answer file.ps1 lists') {
+            $card.IPv6 = $staticIPv6
+
+            $result = . $scriptPath -Action Export -RootFolder $TestDrive
+
+            Import-Module (
+                "$PSScriptRoot\..\Common\Configuration.psm1"
+            ) -Force
+            $configuration = @{
+                SchemaVersion = 3
+                Items         = @{ NetworkCards = $result.Data }
+            }
+            $configurationPath = Join-Path $TestDrive 'exported v6.json'
+            $answerPath = Join-Path $TestDrive 'exported v6.answers.json'
+            Write-ConfigurationHC $configuration $configurationPath
+            @(Test-ConfigurationHC $configuration $TestDrive) |
+            Should -BeNullOrEmpty
+
+            $answerFileParams = @{
+                ConfigurationFile = $configurationPath
+                AnswerFile        = $answerPath
+            }
+            $null = & "$PSScriptRoot\..\Scripts\New answer file.ps1" `
+                @answerFileParams
+
+            $answers = (
+                Get-Content -LiteralPath $answerPath -Raw | ConvertFrom-Json
+            ).Answers
+            @($answers.PSObject.Properties.Name) | Should -Be @(
+                "{{ipv6address:IPv6 address of network card 'Ethernet' " +
+                '(was 2001:db8:10::10)}}'
+            )
+        }
     }
 }

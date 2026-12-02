@@ -1218,7 +1218,7 @@ Describe 'Restore wizard' {
                     )
                     NtpTimeServers = [ordered]@{
                         SyncTimeWithDomain = $false
-                        TimeServerNames    = @('{{ipv4:Server}}')
+                        TimeServerNames    = @('{{ipv4address:Server}}')
                     }
                 }
             })
@@ -1230,15 +1230,15 @@ Describe 'Restore wizard' {
             })
         Write-TestJsonHC "$root\Answers\Kiosk\Brussels\Kiosk.json" @{
             Answers = [ordered]@{
-                '{{input:Account}}' = 'kiosk-brussels'
-                '{{ipv4:Server}}'   = '192.0.2.10'
+                '{{input:Account}}'       = 'kiosk-brussels'
+                '{{ipv4address:Server}}'  = '192.0.2.10'
             }
         }
         Write-TestJsonHC "$root\Answers\Kiosk\Gent\Kiosk.json" @{
             Answers = [ordered]@{
-                '{{input:Account}}'     = 'kiosk-gent'
-                '{{password:Password}}' = 'File-secret!42'
-                '{{ipv4:Server}}'       = '192.0.2.20'
+                '{{input:Account}}'      = 'kiosk-gent'
+                '{{password:Password}}'  = 'File-secret!42'
+                '{{ipv4address:Server}}' = '192.0.2.20'
             }
         }
         Write-TestJsonHC "$root\Answers\Other.json" @{
@@ -1573,7 +1573,7 @@ Describe 'Restore wizard' {
 
         $handedOver | Should -Be @(
             '{{password:Password}}=Typed-secret!42'
-            '{{ipv4:Server}}=192.0.2.99'
+            '{{ipv4address:Server}}=192.0.2.99'
         )
         Should -Invoke Start-ConfigurationJobHC @once -ParameterFilter {
             $AnswerPipe -eq 'ComputerSnapshot-test' -and
@@ -1612,8 +1612,8 @@ Describe 'Restore wizard' {
         $file = "$root\Answers\Kiosk\Brussels\Kiosk.json"
         Write-TestJsonHC $file @{
             Answers = [ordered]@{
-                '{{input:Account}}' = 'kiosk-brussels'
-                '{{ipv4:Server}}'   = '192.0.2.11'
+                '{{input:Account}}'      = 'kiosk-brussels'
+                '{{ipv4address:Server}}' = '192.0.2.11'
             }
         }
         $reload.PerformClick()
@@ -1948,7 +1948,7 @@ Describe 'Restore wizard' {
         $document = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
         $answers = $document.Answers
         @($answers.PSObject.Properties.Name | Sort-Object) | Should -Be @(
-            '{{input:Account}}', '{{ipv4:Server}}', '{{password:Password}}'
+            '{{input:Account}}', '{{ipv4address:Server}}', '{{password:Password}}'
         )
         @($answers.PSObject.Properties.Value | Where-Object { $_ }).Count |
             Should -Be 0

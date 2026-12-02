@@ -181,12 +181,12 @@ Describe 'Answer file reading and resolution' {
             Should -Throw '*Restore cancelled*'
     }
     It 'validates IPv4 and prefix answers and converts a prefix to an integer' {
-        ('{"Answers":{"{{ipv4:Server}}":"192.0.2.10",' +
-            '"{{prefix:Prefix}}":"24"}}') |
+        ('{"Answers":{"{{ipv4address:Server}}":"192.0.2.10",' +
+            '"{{ipv4prefix:Prefix}}":"24"}}') |
             Set-Content -LiteralPath $answerPath
         $data = @{
-            Address = '{{ipv4:Server}}'
-            Prefix  = '{{prefix:Prefix}}'
+            Address = '{{ipv4address:Server}}'
+            Prefix  = '{{ipv4prefix:Prefix}}'
         }
         $params = @{
             Items      = $data
@@ -201,9 +201,11 @@ Describe 'Answer file reading and resolution' {
     }
     It ('rejects invalid supplied answers without revealing ' +
         'their values') -ForEach @(
-        @{ Key = '{{ipv4:Server}}'; Value = 'INVALID-secret-value' }
-        @{ Key = '{{prefix:Prefix}}'; Value = '33-secret-value' }
-        @{ Key = '{{ipv4:Server}}'; Value = 24 }
+        @{ Key = '{{ipv4address:Server}}'; Value = 'INVALID-secret-value' }
+        @{ Key = '{{ipv4prefix:Prefix}}'; Value = '33-secret-value' }
+        @{ Key = '{{ipv4address:Server}}'; Value = 24 }
+        @{ Key = '{{ipv6address:Server}}'; Value = '192.0.2.10' }
+        @{ Key = '{{ipv6prefix:Prefix}}'; Value = '129-secret-value' }
         @{ Key = '{{password:Password}}'; Value = '' }
         @{ Key = '{{input:Account}}'; Value = @('secret-value') }
     ) {
@@ -218,12 +220,22 @@ Describe 'Answer file reading and resolution' {
         @{ Value = '24' }
         @{ Value = '"24"' }
     ) {
-        ('{"Answers":{"{{prefix:Prefix}}":' + $Value + '}}') |
+        ('{"Answers":{"{{ipv4prefix:Prefix}}":' + $Value + '}}') |
             Set-Content -LiteralPath $answerPath
 
         $answers = Read-RestoreAnswerFileHC $answerPath
 
-        $answers['{{prefix:Prefix}}'] | Should -BeExactly '24'
+        $answers['{{ipv4prefix:Prefix}}'] | Should -BeExactly '24'
+    }
+    It 'accepts IPv6 answers, and an IPv6 prefix as a number or as text' {
+        ('{"Answers":{"{{ipv6address:Server}}":"2001:DB8::10",' +
+            '"{{ipv6prefix:Prefix}}":64}}') |
+            Set-Content -LiteralPath $answerPath
+
+        $answers = Read-RestoreAnswerFileHC $answerPath
+
+        $answers['{{ipv6address:Server}}'] | Should -BeExactly '2001:DB8::10'
+        $answers['{{ipv6prefix:Prefix}}'] | Should -BeExactly '64'
     }
     It ('rejects the prefix answer <Value> without revealing other ' +
         'answers') -ForEach @(
@@ -233,11 +245,11 @@ Describe 'Answer file reading and resolution' {
         @{ Value = 'true' }
     ) {
         ('{"Answers":{"{{password:Password}}":"Other-secret-value",' +
-            '"{{prefix:Prefix}}":' + $Value + '}}') |
+            '"{{ipv4prefix:Prefix}}":' + $Value + '}}') |
             Set-Content -LiteralPath $answerPath
 
         $failure = { Read-RestoreAnswerFileHC $answerPath } |
-            Should -Throw '*valid prefix string or number*' -PassThru
+            Should -Throw '*valid ipv4prefix string or number*' -PassThru
         $failure.Exception.Message | Should -Not -Match 'secret-value'
     }
     It 'accepts a number answer written as a number or as text' -ForEach @(
@@ -295,16 +307,16 @@ Describe 'Answer file reading and resolution' {
     }
     It 'accepts supplied answers that are numbers, not text' {
         $data = @{
-            Prefix  = '{{prefix:Prefix}}'
+            Prefix  = '{{ipv4prefix:Prefix}}'
             Minutes = '{{number:Minutes}}'
             Name    = 'Kiosk {{input:Site}}'
         }
         $params = @{
             Items      = $data
             Answers    = @{
-                '{{prefix:Prefix}}'   = 24
-                '{{number:Minutes}}'  = 15.0
-                '{{input:Site}}'      = 7
+                '{{ipv4prefix:Prefix}}' = 24
+                '{{number:Minutes}}'    = 15.0
+                '{{input:Site}}'        = 7
             }
             Unattended = $true
             ReadValues = { throw 'Unexpected prompt' }
@@ -358,14 +370,16 @@ Describe 'Answer file reading and resolution' {
     It ('uses the same answers for configuration and copied-file ' +
         'placeholders without changing the source') {
         $source = Join-Path $TestDrive 'template.txt'
-        'host={{ipv4:Server}};prefix={{prefix:Prefix}}' |
+        'host={{ipv4address:Server}};prefix={{ipv4prefix:Prefix}}' |
             Set-Content -LiteralPath $source
         $before = Get-Content -LiteralPath $source -Raw
-        ('{"Answers":{"{{ipv4:Server}}":"192.0.2.10",' +
-            '"{{prefix:Prefix}}":"24"}}') |
+        ('{"Answers":{"{{ipv4address:Server}}":"192.0.2.10",' +
+            '"{{ipv4prefix:Prefix}}":"24"}}') |
             Set-Content -LiteralPath $answerPath
         $data = @{
-            NtpTimeServers   = @{ TimeServerNames = @('{{ipv4:Server}}') }
+            NtpTimeServers   = @{
+                TimeServerNames = @('{{ipv4address:Server}}')
+            }
             CopyFilesFolders = @(@{ From = $source; FillPlaceholders = $true })
         }
         $params = @{
@@ -433,9 +447,9 @@ Describe 'Test-ConfigurationBeforeInputHC' {
                     @{
                         FindBy = @{ Name = 'Ethernet' }
                         Change = @{
-                            IPSettings = @{
-                                IPAddress    = '{{ipv4:Address}}'
-                                PrefixLength = '{{prefix:Prefix}}'
+                            IPv4Settings = @{
+                                IPAddress    = '{{ipv4address:Address}}'
+                                PrefixLength = '{{ipv4prefix:Prefix}}'
                             }
                         }
                     }
@@ -533,7 +547,7 @@ Describe 'Answer template generation' {
         ('[{"Name":"{{input:Account}}","Password":"{{password:Password}}",' +
             '"Description":"{{input:Account}}"}]') |
             Set-Content -LiteralPath $sharedPath
-        'host={{ipv4:Server}};prefix={{prefix:Prefix}}' |
+        'host={{ipv4address:Server}};prefix={{ipv4prefix:Prefix}}' |
             Set-Content -LiteralPath $sourcePath
         Write-ConfigurationHC @{
             SchemaVersion = 3

@@ -207,7 +207,7 @@ Describe 'Copy a file with its placeholders filled in' {
         $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $null = New-Item -Path (Join-Path $root 'Files') -ItemType Directory
         $template = Join-Path $root 'Files\Start terminal.ps1'
-        $placeholder = '{{ipv4:IP address of the terminal server}}'
+        $placeholder = '{{ipv4address:IP address of the terminal server}}'
         # An en dash, as in the real kiosk script
         $line = ("`$ArgumentList = '--kiosk http://${placeholder}:1353" +
             "/terminal/ $([char]0x2013)overscroll'")

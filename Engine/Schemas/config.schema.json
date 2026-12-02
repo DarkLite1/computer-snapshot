@@ -1432,18 +1432,26 @@
                 "type": "boolean",
                 "description": "Use this connection's DNS suffix in DNS registration. Omit to leave it unchanged."
               },
-              "IPSettings": {
+              "IPv4Enabled": {
+                "type": "boolean",
+                "description": "Turn IPv4 on or off for this card. It is applied before IPv4Settings. Omit to leave it unchanged."
+              },
+              "IPv4Settings": {
                 "description": "IPv4 settings: { \"Dhcp\": true }, or a static IPAddress with PrefixLength. Omit to leave them unchanged.",
-                "$ref": "#/$defs/NetworkIPSettings"
+                "$ref": "#/$defs/NetworkIPv4Settings"
+              },
+              "IPv6Enabled": {
+                "type": "boolean",
+                "description": "Turn IPv6 on or off for this card. It is applied before IPv6Settings. Omit to leave it unchanged."
+              },
+              "IPv6Settings": {
+                "description": "IPv6 settings: { \"Dhcp\": true } for automatic addresses, or a static IPAddress with PrefixLength. Omit to leave them unchanged.",
+                "$ref": "#/$defs/NetworkIPv6Settings"
               },
               "NetBios": {
                 "type": "string",
                 "enum": ["Default", "Enabled", "Disabled"],
-                "description": "NetBIOS over TCP/IP: Default uses the DHCP setting. Omit to leave it unchanged."
-              },
-              "IPv6Enabled": {
-                "type": "boolean",
-                "description": "Turn IPv6 on or off for this card. Omit to leave it unchanged."
+                "description": "NetBIOS over TCP/IP (IPv4): Default uses the DHCP setting. Omit to leave it unchanged."
               },
               "Comment": {
                 "type": "string",
@@ -1459,9 +1467,9 @@
         "required": ["FindBy", "Change"]
       }
     },
-    "NetworkIPSettings": {
+    "NetworkIPv4Settings": {
       "type": "object",
-      "description": "IPv4 settings. Either { \"Dhcp\": true } for an automatic address, or a static IPAddress with PrefixLength. Omit to leave the IP settings unchanged.",
+      "description": "IPv4 settings. Either { \"Dhcp\": true } for an automatic address, or a static IPAddress with PrefixLength. Omit to leave the IPv4 settings unchanged.",
       "additionalProperties": false,
       "properties": {
         "Dhcp": {
@@ -1470,10 +1478,10 @@
         },
         "IPAddress": {
           "type": "string",
-          "description": "Static IPv4 address, such as 10.20.67.2, or {{ipv4:Description}} to ask for it. Replaces all IPv4 addresses of the card."
+          "description": "Static IPv4 address, such as 10.20.67.2, or {{ipv4address:Description}} to ask for it. Replaces all IPv4 addresses of the card."
         },
         "PrefixLength": {
-          "description": "Subnet prefix length from 1 to 32, such as 24 for 255.255.255.0, or {{prefix:Description}} to ask for it.",
+          "description": "Subnet prefix length from 1 to 32, such as 24 for 255.255.255.0, or {{ipv4prefix:Description}} to ask for it.",
           "anyOf": [
             {
               "type": "integer",
@@ -1482,21 +1490,67 @@
             },
             {
               "type": "string",
-              "description": "a number from 1 to 32, or {{prefix:Description}}",
-              "pattern": "^\\{\\{prefix:[^{}\\r\\n]+\\}\\}$"
+              "description": "a number from 1 to 32, or {{ipv4prefix:Description}}",
+              "pattern": "^\\{\\{ipv4prefix:[^{}\\r\\n]+\\}\\}$"
             }
           ]
         },
         "DefaultGateway": {
           "type": "string",
-          "description": "Default gateway in the same subnet, or {{ipv4:Description}}. Omit for no default gateway."
+          "description": "Default gateway in the same subnet, or {{ipv4address:Description}}. Omit for no default gateway."
         },
         "DNSServers": {
           "type": "array",
-          "description": "DNS servers in order of use; also allowed with Dhcp true, for an automatic address with fixed DNS servers. An empty list makes DNS automatic. When left out, a static address leaves DNS unchanged, while Dhcp true makes DNS automatic too.",
+          "description": "IPv4 DNS servers in order of use; also allowed with Dhcp true, for an automatic address with fixed DNS servers. An empty list makes the IPv4 DNS servers automatic. When left out, a static address leaves DNS unchanged, while Dhcp true makes DNS automatic too. IPv6 DNS servers are not touched.",
           "items": {
             "type": "string",
-            "description": "DNS server IPv4 address, or {{ipv4:Description}}."
+            "description": "DNS server IPv4 address, or {{ipv4address:Description}}."
+          }
+        },
+        "Comment": {
+          "type": "string",
+          "description": "Technician notes; ignored when applying the configuration."
+        }
+      }
+    },
+    "NetworkIPv6Settings": {
+      "type": "object",
+      "description": "IPv6 settings. Either { \"Dhcp\": true } for automatic addresses (router advertisements and DHCPv6), or a static IPAddress with PrefixLength. Omit to leave the IPv6 settings unchanged.",
+      "additionalProperties": false,
+      "properties": {
+        "Dhcp": {
+          "type": "boolean",
+          "description": "true: get the addresses automatically, from router advertisements and DHCPv6; the static addresses and default gateway are removed, and so are hand-set DNS servers unless DNSServers lists the servers to use. Leave out for a static address."
+        },
+        "IPAddress": {
+          "type": "string",
+          "description": "Static IPv6 address, such as 2001:db8::10, or {{ipv6address:Description}} to ask for it. Replaces all static IPv6 addresses of the card; the link-local address stays."
+        },
+        "PrefixLength": {
+          "description": "Prefix length from 1 to 128, such as 64, or {{ipv6prefix:Description}} to ask for it.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128
+            },
+            {
+              "type": "string",
+              "description": "a number from 1 to 128, or {{ipv6prefix:Description}}",
+              "pattern": "^\\{\\{ipv6prefix:[^{}\\r\\n]+\\}\\}$"
+            }
+          ]
+        },
+        "DefaultGateway": {
+          "type": "string",
+          "description": "IPv6 default gateway, often a link-local address such as fe80::1, or {{ipv6address:Description}}. Omit for no default gateway."
+        },
+        "DNSServers": {
+          "type": "array",
+          "description": "IPv6 DNS servers in order of use; also allowed with Dhcp true, for automatic addresses with fixed DNS servers. An empty list makes the IPv6 DNS servers automatic. When left out, a static address leaves DNS unchanged, while Dhcp true makes DNS automatic too. IPv4 DNS servers are not touched.",
+          "items": {
+            "type": "string",
+            "description": "DNS server IPv6 address, or {{ipv6address:Description}}."
           }
         },
         "Comment": {
@@ -1520,7 +1574,7 @@
           },
           "IPAddress": {
             "type": "string",
-            "description": "IPv4 or IPv6 address, such as 10.20.60.47 or fd00::47, or {{ipv4:Description}}. Required for Set, not used for Remove."
+            "description": "IPv4 or IPv6 address, such as 10.20.60.47 or fd00::47, or {{ipv4address:Description}} or {{ipv6address:Description}}. Required for Set, not used for Remove."
           },
           "Hostnames": {
             "type": "array",
@@ -1821,7 +1875,7 @@
           },
           "FillPlaceholders": {
             "type": "boolean",
-            "description": "true: From is a text file whose {{input:...}}, {{ipv4:...}}, {{prefix:...}} and {{number:...}} placeholders are asked for at the start of the restore and filled in on the copy. {{password:...}} is not allowed in a file."
+            "description": "true: From is a text file whose {{input:...}}, {{ipv4address:...}}, {{ipv4prefix:...}}, {{ipv6address:...}}, {{ipv6prefix:...}} and {{number:...}} placeholders are asked for at the start of the restore and filled in on the copy. {{password:...}} is not allowed in a file."
           },
           "Comment": {
             "type": "string",

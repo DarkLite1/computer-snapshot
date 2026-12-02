@@ -6,11 +6,30 @@
       "NewName": "LAN OFFICE",
       "NetworkCategory": "Private",
       "DnsSuffix": "CONTOSO.COM",
-      "IPSettings": {
-        "IPAddress": "{{ipv4:IP address of LAN OFFICE}}",
-        "PrefixLength": "{{prefix:Prefix length of LAN OFFICE, such as 24}}",
-        "DefaultGateway": "{{ipv4:Default gateway of LAN OFFICE}}",
+      "IPv4Settings": {
+        "IPAddress": "{{ipv4address:IP address of LAN OFFICE}}",
+        "PrefixLength": "{{ipv4prefix:Prefix length of LAN OFFICE, such as 24}}",
+        "DefaultGateway": "{{ipv4address:Default gateway of LAN OFFICE}}",
         "DNSServers": ["10.75.38.23", "10.75.38.22"]
+      }
+    }
+  },
+  {
+    "Comment": "Static IPv4 and static IPv6 on the same card: both addresses are asked for during the restore. The IPv6 gateway is usually the link-local address of the router. The DNS servers of each IP family are set separately.",
+    "FindBy": { "Name": "Ethernet 3" },
+    "Change": {
+      "NewName": "LAN DUAL STACK",
+      "IPv4Settings": {
+        "IPAddress": "{{ipv4address:IPv4 address of LAN DUAL STACK}}",
+        "PrefixLength": 24,
+        "DefaultGateway": "10.20.67.254",
+        "DNSServers": ["10.75.38.23"]
+      },
+      "IPv6Settings": {
+        "IPAddress": "{{ipv6address:IPv6 address of LAN DUAL STACK}}",
+        "PrefixLength": "{{ipv6prefix:IPv6 prefix length of LAN DUAL STACK, such as 64}}",
+        "DefaultGateway": "fe80::1",
+        "DNSServers": ["2001:db8::53", "2001:db8::54"]
       }
     }
   },
@@ -19,8 +38,8 @@
     "FindBy": { "Name": "Ethernet 2" },
     "Change": {
       "NewName": "LAN MACHINE",
-      "IPSettings": {
-        "IPAddress": "{{ipv4:IP address of network card 'Ethernet 2' (was 10.20.67.2)}}",
+      "IPv4Settings": {
+        "IPAddress": "{{ipv4address:IP address of network card 'Ethernet 2' (was 10.20.67.2)}}",
         "PrefixLength": 24,
         "DefaultGateway": "10.20.67.254",
         "DNSServers": ["10.75.38.23", "10.75.38.22"]
@@ -53,17 +72,35 @@
     "Change": {
       "NewName": "LAN FACTORY",
       "DnsSuffix": "",
-      "IPSettings": { "Dhcp": true, "DNSServers": [] }
+      "IPv4Settings": { "Dhcp": true, "DNSServers": [] }
     }
   },
   {
-    "Comment": "Automatic address from DHCP, but fixed DNS servers: DNSServers can be combined with Dhcp true.",
+    "Comment": "Automatic address from DHCP, but fixed DNS servers: DNSServers can be combined with Dhcp true. IPv6 is automatic too (router advertisements and DHCPv6) with its own fixed DNS server.",
     "FindBy": { "Description": "Realtek" },
     "Change": {
       "NewName": "LAN WORKSHOP",
-      "IPSettings": {
+      "IPv4Settings": {
         "Dhcp": true,
         "DNSServers": ["10.75.38.23", "10.75.38.22"]
+      },
+      "IPv6Settings": {
+        "Dhcp": true,
+        "DNSServers": ["2001:db8::53"]
+      }
+    }
+  },
+  {
+    "Comment": "An IPv6-only card: IPv4 is turned off and IPv6 gets a static address. IPv4Enabled and IPv6Enabled are applied before the settings.",
+    "FindBy": { "Name": "Ethernet 4" },
+    "Change": {
+      "NewName": "LAN IPV6",
+      "IPv4Enabled": false,
+      "IPv6Enabled": true,
+      "IPv6Settings": {
+        "IPAddress": "{{ipv6address:IPv6 address of LAN IPV6}}",
+        "PrefixLength": 64,
+        "DefaultGateway": "2001:db8:10::1"
       }
     }
   },
@@ -72,19 +109,20 @@
     "FindBy": { "OnlyCard": true },
     "Change": {
       "NewName": "LAN MACHINE NETWORK",
-      "IPSettings": {
-        "IPAddress": "{{ipv4:IP address on the machine network}}",
+      "IPv4Settings": {
+        "IPAddress": "{{ipv4address:IP address on the machine network}}",
         "PrefixLength": 24
       }
     }
   },
   {
-    "Comment": "The Wi-Fi card of a laptop: treated as a public network, with an automatic address.",
+    "Comment": "The Wi-Fi card of a laptop: treated as a public network, with automatic IPv4 and IPv6 addresses.",
     "FindBy": { "OnlyCard": "WiFi" },
     "Change": {
       "NewName": "WIFI",
       "NetworkCategory": "Public",
-      "IPSettings": { "Dhcp": true }
+      "IPv4Settings": { "Dhcp": true },
+      "IPv6Settings": { "Dhcp": true }
     }
   }
 ]

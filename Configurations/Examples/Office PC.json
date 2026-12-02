@@ -22,7 +22,7 @@
     },
     "HostsFileEntries": [
       {
-        "IPAddress": "{{ipv4:IP address of the print server}}",
+        "IPAddress": "{{ipv4address:IP address of the print server}}",
         "Hostnames": ["printserver", "printserver.contoso.com"]
       }
     ],

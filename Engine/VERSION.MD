@@ -15,7 +15,7 @@ New sections:
 
 Changed sections:
 - `RegionalSettings`: language list with keyboards and the display language.
-- `NetworkCards`: `FindBy` (description, name or the only card, also the only Wi-Fi, wired or mobile broadband card) and `Change`, with static or DHCP IPv4 settings, DNS registration, NetBIOS and IPv6. A failed IPv4 change puts the old settings back.
+- `NetworkCards`: `FindBy` (description, name or the only card, also the only Wi-Fi, wired or mobile broadband card) and `Change`, with static or automatic `IPv4Settings` and `IPv6Settings` (address, prefix length, gateway and DNS servers per IP family), `IPv4Enabled` and `IPv6Enabled`, DNS registration and NetBIOS. A failed change puts the old settings of that IP family back. The old `IPSettings` is now `IPv4Settings`.
 - `ScheduledTasks`: run as a specific account with a saved password, which gets 'Log on as a batch job' when needed; tasks from exported XML files; choose the folders to export.
 - `Software`: remove applications by pattern with their own uninstall options, time limits, success exit codes per installer.
 - `RegistryKeys`: set, remove and clear values and keys of every type.
@@ -23,7 +23,7 @@ Changed sections:
 - Every section reports failures per entry in `Errors` and keeps going with the other entries.
 
 Restore and wizard:
-- Restore-time input with `{{input}}`, `{{password}}`, `{{ipv4}}`, `{{prefix}}` and `{{number}}` placeholders, also inside copied files, answered in one form or from answer files in `Answers\`, also unattended. `{{input}}` and `{{ipv4}}` can be combined with other text, such as `Kiosk account of {{input:Site name}}`.
+- Restore-time input with `{{input}}`, `{{password}}`, `{{ipv4address}}`, `{{ipv4prefix}}`, `{{ipv6address}}`, `{{ipv6prefix}}` and `{{number}}` placeholders, also inside copied files, answered in one form or from answer files in `Answers\`, also unattended. `{{input}}`, `{{ipv4address}}` and `{{ipv6address}}` can be combined with other text, such as `Kiosk account of {{input:Site name}}`.
 - The wizard restores in steps: configuration, sections, answer file, questions and review, and lists configurations in subfolders.
 - A section can be built from several files in `Shared\`.
 - Ready-made examples for Remote Desktop, kiosk auto logon, File Explorer and Windows suggestions, and example configurations for a kiosk, office PC, production PC and Remote Desktop.

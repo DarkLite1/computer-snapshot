@@ -10,15 +10,17 @@ function Get-RestoreInputFieldsHC {
 
     if ($Data -is [string]) {
         $pattern = (
-            '\A\{\{(?<Kind>input|password|ipv4|prefix|number):' +
+            '\A\{\{(?<Kind>input|password|ipv4address|ipv4prefix|' +
+            'ipv6address|ipv6prefix|number):' +
             '(?<Description>[^{}\r\n]+)\}\}\z'
         )
         $match = [regex]::Match($Data, $pattern)
 
         $incomplete = (
             "${Path}: use a complete {{input:Description}}, " +
-            '{{password:Description}}, {{ipv4:Description}}, ' +
-            '{{prefix:Description}} or {{number:Description}} string.'
+            '{{password:Description}}, {{ipv4address:Description}}, ' +
+            '{{ipv4prefix:Description}}, {{ipv6address:Description}}, ' +
+            '{{ipv6prefix:Description}} or {{number:Description}} string.'
         )
 
         if (
@@ -45,13 +47,17 @@ function Get-RestoreInputFieldsHC {
         $complete = [regex]::Matches(
             $Data,
             (
-                '\{\{(?<Kind>input|password|ipv4|prefix|number):' +
+                '\{\{(?<Kind>input|password|ipv4address|ipv4prefix|' +
+                'ipv6address|ipv6prefix|number):' +
                 '(?<Description>[^{}\r\n]+)\}\}'
             )
         )
         $started = [regex]::Matches(
             $Data,
-            '\{\{(?:input|password|ipv4|prefix|number):'
+            (
+                '\{\{(?:input|password|ipv4address|ipv4prefix|' +
+                'ipv6address|ipv6prefix|number):'
+            )
         )
         # A mistyped kind or case, such as {{Input:Site}}, would otherwise
         # be left in the text unnoticed
@@ -80,11 +86,11 @@ function Get-RestoreInputFieldsHC {
                 throw $incomplete
             }
 
-            if ($kind -notin @('input', 'ipv4')) {
+            if ($kind -notin @('input', 'ipv4address', 'ipv6address')) {
                 throw (
                     "${Path}: {{${kind}:Description}} must be the whole " +
-                    'value. Only {{input:...}} and {{ipv4:...}} can be ' +
-                    'combined with other text.'
+                    'value. Only {{input:...}}, {{ipv4address:...}} and ' +
+                    '{{ipv6address:...}} can be combined with other text.'
                 )
             }
 
@@ -155,19 +161,24 @@ function Get-TextInputFieldsHC {
     $complete = [regex]::Matches(
         $Text,
         (
-            '\{\{(?<Kind>input|password|ipv4|prefix|number):' +
+            '\{\{(?<Kind>input|password|ipv4address|ipv4prefix|' +
+            'ipv6address|ipv6prefix|number):' +
             '(?<Description>[^{}\r\n]+)\}\}'
         )
     )
     $started = [regex]::Matches(
         $Text,
-        '\{\{(?:input|password|ipv4|prefix|number):'
+        (
+            '\{\{(?:input|password|ipv4address|ipv4prefix|' +
+            'ipv6address|ipv6prefix|number):'
+        )
     )
 
     if ($started.Count -ne $complete.Count) {
         throw (
             "${Path}: use complete {{input:Description}}, " +
-            '{{ipv4:Description}}, {{prefix:Description}} or ' +
+            '{{ipv4address:Description}}, {{ipv4prefix:Description}}, ' +
+            '{{ipv6address:Description}}, {{ipv6prefix:Description}} or ' +
             '{{number:Description}} placeholders.'
         )
     }
@@ -255,7 +266,7 @@ function Test-RestoreInputValueHC {
         return $false
     }
 
-    if ($Kind -eq 'ipv4') {
+    if ($Kind -eq 'ipv4address') {
         $address = $null
 
         return (
@@ -266,9 +277,26 @@ function Test-RestoreInputValueHC {
         )
     }
 
-    if ($Kind -eq 'prefix') {
+    if ($Kind -eq 'ipv6address') {
+        $address = $null
+
+        # Any spelling of the address, such as 2001:DB8::10; no zone id
+        return (
+            $Value -notmatch '[\[\]%]' -and
+            [Net.IPAddress]::TryParse($Value, [ref]$address) -and
+            $address.AddressFamily -eq
+            [Net.Sockets.AddressFamily]::InterNetworkV6
+        )
+    }
+
+    if ($Kind -eq 'ipv4prefix') {
         # A whole number written plainly, such as 24
         return $Value -match '\A(?:[1-9]|[12][0-9]|3[0-2])\z'
+    }
+
+    if ($Kind -eq 'ipv6prefix') {
+        # A whole number written plainly, such as 64
+        return $Value -match '\A(?:[1-9][0-9]?|1[01][0-9]|12[0-8])\z'
     }
 
     if ($Kind -eq 'number') {
@@ -646,11 +674,17 @@ function Get-RestoreInputHintHC {
     $maximum = $Rule.Maximum
 
     switch ($Kind) {
-        'ipv4' {
+        'ipv4address' {
             'Enter an IPv4 address, such as 192.0.2.10.'
         }
-        'prefix' {
+        'ipv6address' {
+            'Enter an IPv6 address, such as 2001:db8::10.'
+        }
+        'ipv4prefix' {
             'Enter a prefix length from 1 to 32, such as 24.'
+        }
+        'ipv6prefix' {
+            'Enter a prefix length from 1 to 128, such as 64.'
         }
         'number' {
             if ($null -ne $minimum -and $null -ne $maximum) {
@@ -698,7 +732,7 @@ function Get-RestoreInputProblemHC {
         return $hint
     }
 
-    if ($Kind -in @('prefix', 'number')) {
+    if ($Kind -in @('ipv4prefix', 'ipv6prefix', 'number')) {
         $number = [long]$Value
 
         if (
@@ -1459,7 +1493,7 @@ function Read-RestoreAnswerFileHC {
 
         # A prefix length or a whole number is a number, so 24 is as natural
         # as "24"
-        if ($kind -in @('prefix', 'number')) {
+        if ($kind -in @('ipv4prefix', 'ipv6prefix', 'number')) {
             $allowedTypes += 'number'
             $expected += ' or number'
         }
@@ -1579,8 +1613,8 @@ function Test-ConfigurationBeforeInputHC {
         Check a configuration before restore-time input is asked for.
     .DESCRIPTION
         Returns the problems of Test-ConfigurationHC, except those of a value
-        that still holds a placeholder, such as {{prefix:...}} where a
-        number is expected, {{ipv4:...}} in a path or a host name such as
+        that still holds a placeholder, such as {{ipv4prefix:...}} where a
+        number is expected, {{ipv4address:...}} in a path or a host name such as
         'kiosk-{{input:Site}}'. Those are checked again
         after the answers are filled in. This way nobody types answers for a
         configuration that cannot be restored anyway.
@@ -1758,7 +1792,7 @@ function Resolve-RestoreInputHC {
             # answer that looks like a placeholder is never filled in again
             $parts = [regex]::Split(
                 $field.Text,
-                '(\{\{(?:input|ipv4):[^{}\r\n]+\}\})'
+                '(\{\{(?:input|ipv4address|ipv6address):[^{}\r\n]+\}\})'
             )
             -join @(
                 foreach ($part in $parts) {
@@ -1775,7 +1809,10 @@ function Resolve-RestoreInputHC {
             # Prefix lengths and whole numbers are numbers in the
             # configuration
             switch ($field.Kind) {
-                'prefix' {
+                'ipv4prefix' {
+                    [int]$answers[$field.Placeholder]
+                }
+                'ipv6prefix' {
                     [int]$answers[$field.Placeholder]
                 }
                 'number' {

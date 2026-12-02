@@ -17,31 +17,39 @@
       reported.
     Change renames the card (NewName), sets its DnsSuffix, DNS registration
     (RegisterInDns, UseDnsSuffixWhenRegistering), NetworkCategory,
-    IPSettings, NetBios and IPv6Enabled, in that order. When a step fails,
-    the remaining steps for that card are skipped. Entries that match no
-    card or more than one card are reported. Each problem is reported in
-    Errors and the remaining cards are still processed.
+    IPv4Enabled and IPv6Enabled (turn the protocol on or off), IPv4Settings,
+    IPv6Settings and NetBios, in that order. When a step fails, the
+    remaining steps for that card are skipped. Entries that match no card
+    or more than one card are reported. Each problem is reported in Errors
+    and the remaining cards are still processed.
 
-    IPSettings either makes the card use DHCP ({ Dhcp = $true }), or gives it
-    one static IPAddress with PrefixLength, an optional DefaultGateway and
-    optional DNSServers. A static address replaces all IPv4 addresses and the
-    default gateway of the card. DNSServers replaces the DNS servers, also
-    with DHCP, so the address can be automatic while the DNS servers are
-    fixed; an empty list makes DNS automatic. When DNSServers is left out,
-    a static address leaves DNS unchanged, but Dhcp true makes DNS
-    automatic too, also on a card that already uses DHCP, so the card is
-    fully automatic. When an IPv4 change fails, the previous DHCP setting,
-    addresses, default gateway and DNS servers are restored, best effort,
-    and the error says whether that worked.
+    IPv4Settings and IPv6Settings work the same way. They either make the
+    card use automatic addresses ({ Dhcp = $true }: DHCP for IPv4; router
+    advertisements and DHCPv6 for IPv6), or give it one static IPAddress
+    with PrefixLength, an optional DefaultGateway and optional DNSServers.
+    A static address replaces all static addresses and the default gateway
+    of that IP family; the IPv6 link-local address stays. DNSServers
+    replaces the DNS servers of that IP family only, also with Dhcp true,
+    so the address can be automatic while the DNS servers are fixed; an
+    empty list makes them automatic. The DNS servers of the other IP family
+    are never changed. When DNSServers is left out, a static address leaves
+    DNS unchanged, but Dhcp true makes the DNS servers of that family
+    automatic too, also on a card that already uses automatic addresses, so
+    the card is fully automatic. When a change fails, the previous
+    automatic or static mode, addresses, default gateway and DNS servers of
+    that IP family are restored, best effort, and the error says whether
+    that worked. NetBios applies to IPv4 only.
 
     Export finds each card by its description and writes its current name
-    and settings in Change, including its IPv4 settings: Dhcp true, or its
-    static address with gateway, and DNS servers that were set by hand. With
-    several static addresses, the one on the subnet of the default gateway
-    is written. A card with neither DHCP nor an address gets no IPSettings.
-    The static address is written as an {{ipv4:...}} placeholder that
-    shows the exported address, so the restore asks for it; the prefix
-    length, gateway and DNS servers are written as they are.
+    and settings in Change, including IPv4Enabled, IPv6Enabled and the
+    IPv4Settings and IPv6Settings of each protocol that is on: Dhcp true,
+    or its static address with gateway, and DNS servers that were set by
+    hand. With several static addresses of one IP family, the one on the
+    subnet of the default gateway is written. A protocol with neither
+    automatic mode nor an address gets no settings. The static address is
+    written as an {{ipv4address:...}} or {{ipv6address:...}} placeholder that shows the
+    exported address, so the restore asks for it; the prefix length,
+    gateway and DNS servers are written as they are.
 .PARAMETER Action
     Export captures data in memory. Import applies Data to Windows.
 .PARAMETER Data
@@ -287,84 +295,238 @@ function Find-CardHC {
     $named[0]
 }
 
-function Get-IPv4StateHC {
-    # Current IPv4 settings of a card
-    param([Parameter(Mandatory)]$Adapter)
+$ipFamilies = @{
+    IPv4 = @{
+        DefaultPrefix = '0.0.0.0/0'
+        OnLink        = '0.0.0.0'
+        Service       = 'Tcpip'
+        ComponentId   = 'ms_tcpip'
+    }
+    IPv6 = @{
+        DefaultPrefix = '::/0'
+        OnLink        = '::'
+        Service       = 'Tcpip6'
+        ComponentId   = 'ms_tcpip6'
+    }
+}
+
+function ConvertTo-NormalIPHC {
+    # '2001:DB8:0::1' and '2001:db8::1' are the same address
+    param([string]$Address)
+    $parsed = $null
+    if ([Net.IPAddress]::TryParse($Address, [ref]$parsed)) {
+        return $parsed.ToString()
+    }
+    $Address
+}
+
+function Test-SameSubnetHC {
+    param(
+        [Parameter(Mandatory)][string]$First,
+        [Parameter(Mandatory)][string]$Second,
+        [Parameter(Mandatory)][int]$PrefixLength
+    )
+    $firstBytes = ([Net.IPAddress]::Parse($First)).GetAddressBytes()
+    $secondBytes = ([Net.IPAddress]::Parse($Second)).GetAddressBytes()
+    if ($firstBytes.Count -ne $secondBytes.Count) { return $false }
+    for ($bit = 0; $bit -lt $PrefixLength; $bit++) {
+        $byte = [int][math]::Floor($bit / 8)
+        $mask = 0x80 -shr ($bit % 8)
+        if (
+            ($firstBytes[$byte] -band $mask) -ne
+            ($secondBytes[$byte] -band $mask)
+        ) {
+            return $false
+        }
+    }
+    $true
+}
+
+function Get-DnsServersHC {
+    # DNS servers that were set by hand for one IP family; those from DHCP
+    # are not in NameServer
+    param(
+        [Parameter(Mandatory)]$Adapter,
+        [Parameter(Mandatory)][ValidateSet('IPv4', 'IPv6')][string]$Family
+    )
+    if (-not $Adapter.InterfaceGuid) { return @() }
+    $service = $ipFamilies[$Family].Service
+    $key = (
+        "HKLM:\SYSTEM\CurrentControlSet\Services\$service\Parameters\" +
+        "Interfaces\$($Adapter.InterfaceGuid)"
+    )
+    $nameServerParams = @{
+        LiteralPath = $key
+        Name        = 'NameServer'
+        ErrorAction = 'SilentlyContinue'
+    }
+    $nameServer = (Get-ItemProperty @nameServerParams).NameServer
+    @([string]$nameServer -split '[,\s]+' | Where-Object { $_ })
+}
+
+function Set-DnsServersHC {
+    # Sets the hand-set DNS servers of one IP family and leaves those of the
+    # other family as they are. No servers makes that family automatic.
+    param(
+        [Parameter(Mandatory)]$Adapter,
+        [Parameter(Mandatory)][ValidateSet('IPv4', 'IPv6')][string]$Family,
+        [string[]]$Servers
+    )
+    $Servers = @($Servers | Where-Object { $_ })
+    $otherFamily = if ($Family -eq 'IPv4') { 'IPv6' } else { 'IPv4' }
+    $others = @(Get-DnsServersHC -Adapter $Adapter -Family $otherFamily)
+    $params = @{ InterfaceIndex = $Adapter.InterfaceIndex }
+    if ($Servers.Count) {
+        # One list for both families: the cmdlet replaces all servers
+        $params.ServerAddresses = if ($Family -eq 'IPv4') {
+            @($Servers) + $others
+        }
+        else {
+            $others + @($Servers)
+        }
+        Set-DnsClientServerAddress @params
+        return
+    }
+    # Resetting clears both families, so the other family is set again
+    $params.ResetServerAddresses = $true
+    Set-DnsClientServerAddress @params
+    if ($others.Count) {
+        $params = @{
+            InterfaceIndex  = $Adapter.InterfaceIndex
+            ServerAddresses = $others
+        }
+        Set-DnsClientServerAddress @params
+    }
+}
+
+function Get-IPStateHC {
+    # Current settings of a card for IPv4 or IPv6, or $null when the card
+    # has none
+    param(
+        [Parameter(Mandatory)]$Adapter,
+        [Parameter(Mandatory)][ValidateSet('IPv4', 'IPv6')][string]$Family
+    )
     $interfaceParams = @{
         InterfaceIndex = $Adapter.InterfaceIndex
-        AddressFamily  = 'IPv4'
+        AddressFamily  = $Family
         ErrorAction    = 'SilentlyContinue'
     }
     $interface = Get-NetIPInterface @interfaceParams
     if (-not $interface) { return $null }
     $addressParams = @{
         InterfaceIndex = $Adapter.InterfaceIndex
-        AddressFamily  = 'IPv4'
+        AddressFamily  = $Family
         ErrorAction    = 'SilentlyContinue'
     }
+    # IPv6 also has link-local and automatic addresses, only static
+    # addresses are the settings of the card
     $addresses = @(
-        Get-NetIPAddress @addressParams |
-        Where-Object { $_.PrefixOrigin -ne 'WellKnown' }
+        Get-NetIPAddress @addressParams | Where-Object {
+            if ($Family -eq 'IPv6') { $_.PrefixOrigin -eq 'Manual' }
+            else { $_.PrefixOrigin -ne 'WellKnown' }
+        }
     )
     $routeParams = @{
         InterfaceIndex    = $Adapter.InterfaceIndex
-        DestinationPrefix = '0.0.0.0/0'
+        DestinationPrefix = $ipFamilies[$Family].DefaultPrefix
         ErrorAction       = 'SilentlyContinue'
     }
     $routes = @(
-        Get-NetRoute @routeParams
+        Get-NetRoute @routeParams |
+        Where-Object { $_.Protocol -ne 'RouterAdvertisement' }
     )
-    # NameServer holds only DNS servers set by hand, not those from DHCP
-    $dnsServers = @()
-    if ($Adapter.InterfaceGuid) {
-        $key = (
-            'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\' +
-            "Interfaces\$($Adapter.InterfaceGuid)"
-        )
-        $nameServerParams = @{
-            LiteralPath = $key
-            Name        = 'NameServer'
-            ErrorAction = 'SilentlyContinue'
-        }
-        $nameServer = (Get-ItemProperty @nameServerParams).NameServer
-        $dnsServers = @(
-            [string]$nameServer -split '[,\s]+' | Where-Object { $_ }
-        )
-    }
     [pscustomobject]@{
-        Dhcp       = [string]$interface.Dhcp -eq 'Enabled'
-        Addresses  = $addresses
-        Routes     = $routes
-        DnsServers = $dnsServers
+        Family          = $Family
+        Dhcp            = [string]$interface.Dhcp -eq 'Enabled'
+        RouterDiscovery = [string]$interface.RouterDiscovery
+        Addresses       = $addresses
+        Routes          = $routes
+        DnsServers      = @(Get-DnsServersHC -Adapter $Adapter -Family $Family)
     }
 }
 
-function Remove-IPv4DefaultRouteHC {
+function Remove-IPDefaultRouteHC {
     # Removing the address can already remove the default route, and
     # Remove-NetRoute fails when there is none: read the routes again
-    param([Parameter(Mandatory)]$Adapter)
+    param(
+        [Parameter(Mandatory)]$Adapter,
+        [Parameter(Mandatory)][ValidateSet('IPv4', 'IPv6')][string]$Family
+    )
 
-    $state = Get-IPv4StateHC -Adapter $Adapter
+    $state = Get-IPStateHC -Adapter $Adapter -Family $Family
     if ($state -and $state.Routes.Count) {
         $params = @{
             InterfaceIndex    = $Adapter.InterfaceIndex
-            DestinationPrefix = '0.0.0.0/0'
+            DestinationPrefix = $ipFamilies[$Family].DefaultPrefix
             Confirm           = $false
         }
         Remove-NetRoute @params
     }
 }
 
-function Restore-IPv4StateHC {
-    # Best effort: puts back the IPv4 settings read by Get-IPv4StateHC before
-    # a change, step by step, and returns the steps that failed
+function Remove-IPAddressesHC {
+    # IPv4 removes all addresses at once. IPv6 removes the given static
+    # addresses one by one, so the link-local address stays.
     param(
         [Parameter(Mandatory)]$Adapter,
+        [Parameter(Mandatory)][ValidateSet('IPv4', 'IPv6')][string]$Family,
+        $Addresses
+    )
+
+    if ($Family -eq 'IPv4') {
+        $params = @{
+            InterfaceIndex = $Adapter.InterfaceIndex
+            AddressFamily  = 'IPv4'
+            Confirm        = $false
+        }
+        Remove-NetIPAddress @params
+        return
+    }
+    foreach ($address in @($Addresses)) {
+        $params = @{
+            InterfaceIndex = $Adapter.InterfaceIndex
+            IPAddress      = [string]$address.IPAddress
+            Confirm        = $false
+        }
+        Remove-NetIPAddress @params
+    }
+}
+
+function Set-IPInterfaceModeHC {
+    # Automatic (DHCP; for IPv6 also router advertisements) or static
+    param(
+        [Parameter(Mandatory)]$Adapter,
+        [Parameter(Mandatory)][ValidateSet('IPv4', 'IPv6')][string]$Family,
+        [Parameter(Mandatory)][bool]$Dhcp,
+        [string]$RouterDiscovery
+    )
+    $params = @{
+        InterfaceIndex = $Adapter.InterfaceIndex
+        AddressFamily  = $Family
+        Dhcp           = if ($Dhcp) { 'Enabled' } else { 'Disabled' }
+    }
+    if ($Family -eq 'IPv6') {
+        $params.RouterDiscovery = if ($RouterDiscovery) { $RouterDiscovery }
+        elseif ($Dhcp) { 'Enabled' }
+        else { 'Disabled' }
+    }
+    Set-NetIPInterface @params
+}
+
+function Restore-IPStateHC {
+    # Best effort: puts back the settings read by Get-IPStateHC before a
+    # change, step by step, and returns the steps that failed
+    param(
+        [Parameter(Mandatory)]$Adapter,
+        [Parameter(Mandatory)][ValidateSet('IPv4', 'IPv6')][string]$Family,
         [Parameter(Mandatory)]$State,
         [switch]$Dns
     )
-    Write-Verbose "Restore the previous IPv4 settings of '$($Adapter.Name)'"
+    Write-Verbose "Restore the previous $Family settings of '$($Adapter.Name)'"
     $index = $Adapter.InterfaceIndex
+    $isV6 = $Family -eq 'IPv6'
+    $defaultPrefix = $ipFamilies[$Family].DefaultPrefix
+    $onLink = $ipFamilies[$Family].OnLink
     $failures = [System.Collections.Generic.List[string]]::new()
     $restoreStep = {
         param([string]$Description, [scriptblock]$Action)
@@ -376,9 +538,9 @@ function Restore-IPv4StateHC {
         }
     }
     $getCurrent = {
-        $current = Get-IPv4StateHC -Adapter $Adapter
+        $current = Get-IPStateHC -Adapter $Adapter -Family $Family
         if (-not $current) {
-            throw 'the card has no IPv4 settings'
+            throw "the card has no $Family settings"
         }
         $current
     }
@@ -393,40 +555,46 @@ function Restore-IPv4StateHC {
         )
     }
 
+    $routerDiscoveryDiffers = (
+        $current -and $isV6 -and
+        $current.RouterDiscovery -ne $State.RouterDiscovery
+    )
     if ($current -and $State.Dhcp) {
-        if (-not $current.Dhcp) {
+        if (-not $current.Dhcp -or $routerDiscoveryDiffers) {
             if ($current.Addresses.Count) {
                 & $restoreStep 'the static addresses could not be removed' {
                     $params = @{
-                        InterfaceIndex = $index
-                        AddressFamily  = 'IPv4'
-                        Confirm        = $false
+                        Adapter   = $Adapter
+                        Family    = $Family
+                        Addresses = $current.Addresses
                     }
-                    Remove-NetIPAddress @params
+                    Remove-IPAddressesHC @params
                 }
             }
             & $restoreStep 'the default gateway could not be removed' {
-                Remove-IPv4DefaultRouteHC -Adapter $Adapter
+                Remove-IPDefaultRouteHC -Adapter $Adapter -Family $Family
             }
             & $restoreStep 'DHCP could not be enabled again' {
                 $params = @{
-                    InterfaceIndex = $index
-                    AddressFamily  = 'IPv4'
-                    Dhcp           = 'Enabled'
+                    Adapter         = $Adapter
+                    Family          = $Family
+                    Dhcp            = $true
+                    RouterDiscovery = $State.RouterDiscovery
                 }
-                Set-NetIPInterface @params
+                Set-IPInterfaceModeHC @params
             }
         }
     }
     elseif ($current) {
-        if ($current.Dhcp) {
+        if ($current.Dhcp -or $routerDiscoveryDiffers) {
             & $restoreStep 'DHCP could not be turned off again' {
                 $params = @{
-                    InterfaceIndex = $index
-                    AddressFamily  = 'IPv4'
-                    Dhcp           = 'Disabled'
+                    Adapter         = $Adapter
+                    Family          = $Family
+                    Dhcp            = $false
+                    RouterDiscovery = $State.RouterDiscovery
                 }
-                Set-NetIPInterface @params
+                Set-IPInterfaceModeHC @params
             }
             try {
                 $current = & $getCurrent
@@ -437,6 +605,7 @@ function Restore-IPv4StateHC {
                     "$($_.Exception.Message)"
                 )
                 $current = [pscustomobject]@{
+                    Family    = $Family
                     Addresses = @()
                     Routes    = @()
                 }
@@ -445,12 +614,14 @@ function Restore-IPv4StateHC {
 
         $oldAddresses = @(
             $State.Addresses |
-            ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }
+            ForEach-Object {
+                "$(ConvertTo-NormalIPHC $_.IPAddress)/$($_.PrefixLength)"
+            }
         )
         $oldGateways = @(
             $State.Routes |
             ForEach-Object { [string]$_.NextHop } |
-            Where-Object { $_ -and $_ -ne '0.0.0.0' }
+            Where-Object { $_ -and $_ -ne $onLink }
         )
         # Removing an address can remove the default route with it: read the
         # card again after each kind of removal. A failed read keeps the
@@ -466,20 +637,24 @@ function Restore-IPv4StateHC {
                 return
             }
             $now.Addresses = @(
-                $fresh.Addresses |
-                ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }
+                $fresh.Addresses | ForEach-Object {
+                    "$(ConvertTo-NormalIPHC $_.IPAddress)/$($_.PrefixLength)"
+                }
             )
-            $now.Gateways = @(Get-IPv4GatewayHC -State $fresh)
+            $now.Gateways = @(Get-IPGatewayHC -State $fresh)
         }
         $now.Addresses = @(
-            $current.Addresses |
-            ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }
+            $current.Addresses | ForEach-Object {
+                "$(ConvertTo-NormalIPHC $_.IPAddress)/$($_.PrefixLength)"
+            }
         )
-        $now.Gateways = @(Get-IPv4GatewayHC -State $current)
+        $now.Gateways = @(Get-IPGatewayHC -State $current)
         foreach ($address in @($current.Addresses)) {
-            if ($oldAddresses -notcontains
-                "$($address.IPAddress)/$($address.PrefixLength)"
-            ) {
+            $addressText = (
+                "$(ConvertTo-NormalIPHC $address.IPAddress)/" +
+                "$($address.PrefixLength)"
+            )
+            if ($oldAddresses -notcontains $addressText) {
                 $step = "the address $($address.IPAddress) could not be removed"
                 & $restoreStep $step {
                     $params = @{
@@ -499,7 +674,7 @@ function Restore-IPv4StateHC {
                 & $restoreStep $step {
                     $params = @{
                         InterfaceIndex    = $index
-                        DestinationPrefix = '0.0.0.0/0'
+                        DestinationPrefix = $defaultPrefix
                         NextHop           = $gateway
                         Confirm           = $false
                     }
@@ -512,12 +687,15 @@ function Restore-IPv4StateHC {
         $currentGateways = @($now.Gateways)
 
         foreach ($address in @($State.Addresses)) {
-            $text = "$($address.IPAddress)/$($address.PrefixLength)"
+            $text = (
+                "$(ConvertTo-NormalIPHC $address.IPAddress)/" +
+                "$($address.PrefixLength)"
+            )
             if ($currentAddresses -notcontains $text) {
                 & $restoreStep "the address $text could not be added back" {
                     $oldAddress = @{
                         InterfaceIndex = $index
-                        AddressFamily  = 'IPv4'
+                        AddressFamily  = $Family
                         IPAddress      = [string]$address.IPAddress
                         PrefixLength   = [int]$address.PrefixLength
                     }
@@ -532,7 +710,7 @@ function Restore-IPv4StateHC {
                 & $restoreStep $step {
                     $params = @{
                         InterfaceIndex    = $index
-                        DestinationPrefix = '0.0.0.0/0'
+                        DestinationPrefix = $defaultPrefix
                         NextHop           = $gateway
                     }
                     New-NetRoute @params
@@ -545,19 +723,16 @@ function Restore-IPv4StateHC {
         if ($State.DnsServers.Count) {
             & $restoreStep 'the DNS servers could not be set back' {
                 $params = @{
-                    InterfaceIndex  = $index
-                    ServerAddresses = @($State.DnsServers)
+                    Adapter = $Adapter
+                    Family  = $Family
+                    Servers = @($State.DnsServers)
                 }
-                Set-DnsClientServerAddress @params
+                Set-DnsServersHC @params
             }
         }
         else {
             & $restoreStep 'automatic DNS could not be set back' {
-                $params = @{
-                    InterfaceIndex       = $index
-                    ResetServerAddresses = $true
-                }
-                Set-DnsClientServerAddress @params
+                Set-DnsServersHC -Adapter $Adapter -Family $Family
             }
         }
     }
@@ -565,46 +740,61 @@ function Restore-IPv4StateHC {
     $failures
 }
 
-function Set-IPv4SettingsHC {
+function Set-IPSettingsHC {
     # Returns the messages of the changes; nothing when already correct.
-    # When a change fails, the previous IPv4 settings are restored and one
-    # error says what failed and whether restoring worked
+    # When a change fails, the previous settings of that IP family are
+    # restored and one error says what failed and whether restoring worked
     param(
         [Parameter(Mandatory)]$Adapter,
+        [Parameter(Mandatory)][ValidateSet('IPv4', 'IPv6')][string]$Family,
         [Parameter(Mandatory)]$Settings,
         [Parameter(Mandatory)][string]$Label
     )
     $index = $Adapter.InterfaceIndex
-    $state = Get-IPv4StateHC -Adapter $Adapter
-    if (-not $state) { throw 'the card has no IPv4 settings' }
+    $isV6 = $Family -eq 'IPv6'
+    $onLink = $ipFamilies[$Family].OnLink
+    $state = Get-IPStateHC -Adapter $Adapter -Family $Family
+    if (-not $state) { throw "the card has no $Family settings" }
     $names = @($Settings.PSObject.Properties.Name)
     if ($Settings -is [System.Collections.IDictionary]) {
         $names = @($Settings.Keys)
     }
     $dnsChanged = $false
     $failedStep = $null
+    $dnsName = if ($isV6) { 'IPv6 DNS servers' } else { 'DNS servers' }
 
     try {
         if ($Settings.Dhcp -eq $true) {
-            if (-not $state.Dhcp) {
-                Write-Verbose "Network card $($Label): enable DHCP"
+            # With IPv6 the card also has to listen to router advertisements
+            $isAutomatic = (
+                $state.Dhcp -and
+                -not ($isV6 -and $state.RouterDiscovery -eq 'Disabled')
+            )
+            if (-not $isAutomatic) {
+                Write-Verbose "Network card $($Label): enable $Family DHCP"
                 $failedStep = 'DHCP could not be enabled'
                 if ($state.Addresses.Count) {
-                    $params = @{
-                        InterfaceIndex = $index
-                        AddressFamily  = 'IPv4'
-                        Confirm        = $false
+                    $removeParams = @{
+                        Adapter   = $Adapter
+                        Family    = $Family
+                        Addresses = $state.Addresses
                     }
-                    Remove-NetIPAddress @params
+                    Remove-IPAddressesHC @removeParams
                 }
-                Remove-IPv4DefaultRouteHC -Adapter $Adapter
-                $params = @{
-                    InterfaceIndex = $index
-                    AddressFamily  = 'IPv4'
-                    Dhcp           = 'Enabled'
+                Remove-IPDefaultRouteHC -Adapter $Adapter -Family $Family
+                $modeParams = @{
+                    Adapter = $Adapter
+                    Family  = $Family
+                    Dhcp    = $true
                 }
-                Set-NetIPInterface @params
-                "Network card $Label now gets its IPv4 address from DHCP"
+                Set-IPInterfaceModeHC @modeParams
+                if ($isV6) {
+                    "Network card $Label now gets its IPv6 addresses " +
+                    'automatically'
+                }
+                else {
+                    "Network card $Label now gets its IPv4 address from DHCP"
+                }
             }
             # Dhcp true means fully automatic: hand-set DNS servers go too,
             # unless DNSServers says what they must be
@@ -615,26 +805,28 @@ function Set-IPv4SettingsHC {
                 Write-Verbose "Network card $($Label): set automatic DNS"
                 $failedStep = 'automatic DNS could not be set'
                 $dnsChanged = $true
-                $params = @{
-                    InterfaceIndex       = $index
-                    ResetServerAddresses = $true
-                }
-                Set-DnsClientServerAddress @params
-                "Network card $Label now gets its DNS servers from DHCP"
+                Set-DnsServersHC -Adapter $Adapter -Family $Family
+                "Network card $Label now gets its $dnsName from DHCP"
             }
         }
         else {
-            $address = [string]$Settings.IPAddress
+            $address = ConvertTo-NormalIPHC ([string]$Settings.IPAddress)
             $prefix = [int]$Settings.PrefixLength
-            $gateway = [string]$Settings.DefaultGateway
+            $gateway = ConvertTo-NormalIPHC ([string]$Settings.DefaultGateway)
             # An on-link default route has no gateway to compare
-            $currentGateway = @(Get-IPv4GatewayHC -State $state) -join ','
+            $currentGateway = @(
+                Get-IPGatewayHC -State $state | ForEach-Object {
+                    ConvertTo-NormalIPHC $_
+                }
+            ) -join ','
             $isCorrect = (
                 -not $state.Dhcp -and
                 $state.Addresses.Count -eq 1 -and
-                $state.Addresses[0].IPAddress -eq $address -and
+                (ConvertTo-NormalIPHC $state.Addresses[0].IPAddress) -eq
+                $address -and
                 [int]$state.Addresses[0].PrefixLength -eq $prefix -and
-                $currentGateway -eq $gateway
+                $currentGateway -eq $gateway -and
+                -not ($isV6 -and $state.RouterDiscovery -ne 'Disabled')
             )
             if (-not $isCorrect) {
                 Write-Verbose (
@@ -644,36 +836,39 @@ function Set-IPv4SettingsHC {
                 $failedStep = (
                     "the static address $address/$prefix could not be set"
                 )
-                if ($state.Dhcp) {
-                    $params = @{
-                        InterfaceIndex = $index
-                        AddressFamily  = 'IPv4'
-                        Dhcp           = 'Disabled'
+                if (
+                    $state.Dhcp -or
+                    ($isV6 -and $state.RouterDiscovery -ne 'Disabled')
+                ) {
+                    $modeParams = @{
+                        Adapter = $Adapter
+                        Family  = $Family
+                        Dhcp    = $false
                     }
-                    Set-NetIPInterface @params
+                    Set-IPInterfaceModeHC @modeParams
                 }
                 # Read again: turning DHCP off can already remove its address
-                $current = Get-IPv4StateHC -Adapter $Adapter
+                $current = Get-IPStateHC -Adapter $Adapter -Family $Family
                 if ($current.Addresses.Count) {
-                    $params = @{
-                        InterfaceIndex = $index
-                        AddressFamily  = 'IPv4'
-                        Confirm        = $false
+                    $removeParams = @{
+                        Adapter   = $Adapter
+                        Family    = $Family
+                        Addresses = $current.Addresses
                     }
-                    Remove-NetIPAddress @params
+                    Remove-IPAddressesHC @removeParams
                 }
-                Remove-IPv4DefaultRouteHC -Adapter $Adapter
+                Remove-IPDefaultRouteHC -Adapter $Adapter -Family $Family
                 $newAddress = @{
                     InterfaceIndex = $index
-                    AddressFamily  = 'IPv4'
+                    AddressFamily  = $Family
                     IPAddress      = $address
                     PrefixLength   = $prefix
                 }
                 if ($gateway) { $newAddress.DefaultGateway = $gateway }
                 $null = New-NetIPAddress @newAddress
                 $text = (
-                    "Network card $Label now has the static IPv4 address " +
-                    "$address/$prefix"
+                    "Network card $Label now has the static $Family " +
+                    "address $address/$prefix"
                 )
                 if ($gateway) { $text += " with default gateway $gateway" }
                 $text
@@ -682,37 +877,38 @@ function Set-IPv4SettingsHC {
 
         if (-not $dnsChanged -and $names -contains 'DNSServers') {
             $servers = @($Settings.DNSServers | Where-Object { $_ })
-            if (($servers -join ',') -ne ($state.DnsServers -join ',')) {
+            $wanted = @($servers | ForEach-Object { ConvertTo-NormalIPHC $_ })
+            $present = @(
+                $state.DnsServers | ForEach-Object { ConvertTo-NormalIPHC $_ }
+            )
+            if (($wanted -join ',') -ne ($present -join ',')) {
                 $dnsChanged = $true
                 if ($servers.Count) {
                     Write-Verbose (
-                        "Network card $($Label): set DNS servers " +
+                        "Network card $($Label): set $dnsName " +
                         "$($servers -join ', ')"
                     )
                     $failedStep = (
-                        "the DNS servers $($servers -join ', ') " +
+                        "the $dnsName $($servers -join ', ') " +
                         'could not be set'
                     )
-                    $params = @{
-                        InterfaceIndex  = $index
-                        ServerAddresses = $servers
+                    $dnsParams = @{
+                        Adapter = $Adapter
+                        Family  = $Family
+                        Servers = $servers
                     }
-                    Set-DnsClientServerAddress @params
+                    Set-DnsServersHC @dnsParams
                     (
-                        "Network card $Label now uses the DNS servers " +
+                        "Network card $Label now uses the $dnsName " +
                         "$($servers -join ', ')"
                     )
                 }
                 else {
                     Write-Verbose "Network card $($Label): set automatic DNS"
                     $failedStep = 'automatic DNS could not be set'
-                    $params = @{
-                        InterfaceIndex       = $index
-                        ResetServerAddresses = $true
-                    }
-                    Set-DnsClientServerAddress @params
+                    Set-DnsServersHC -Adapter $Adapter -Family $Family
                     (
-                        "Network card $Label now gets its DNS servers " +
+                        "Network card $Label now gets its $dnsName " +
                         'automatically'
                     )
                 }
@@ -727,11 +923,12 @@ function Set-IPv4SettingsHC {
         Write-Verbose "Network card $($Label): $failedStep"
         $restoreParams = @{
             Adapter = $Adapter
+            Family  = $Family
             State   = $state
             Dns     = $dnsChanged
         }
         $restoreFailures = @(
-            Restore-IPv4StateHC @restoreParams
+            Restore-IPStateHC @restoreParams
         )
         if ($restoreFailures.Count) {
             throw (
@@ -741,47 +938,39 @@ function Set-IPv4SettingsHC {
         }
         throw (
             "${failedStep}: $reason; " +
-            'the previous IPv4 settings were restored'
+            "the previous $Family settings were restored"
         )
     }
 }
 
-function ConvertTo-IPv4AddressNumberHC {
-    param([Parameter(Mandatory)][string]$Address)
-
-    $bytes = ([Net.IPAddress]::Parse($Address)).GetAddressBytes()
-    [int64]$bytes[0] * 16777216 + [int64]$bytes[1] * 65536 +
-    [int64]$bytes[2] * 256 + [int64]$bytes[3]
-}
-
-function Get-IPv4GatewayHC {
+function Get-IPGatewayHC {
     # The next hop of the default route, without an on-link route
     param([Parameter(Mandatory)]$State)
 
+    $onLink = $ipFamilies[$State.Family].OnLink
     @(
         $State.Routes |
         ForEach-Object { [string]$_.NextHop } |
-        Where-Object { $_ -and $_ -ne '0.0.0.0' }
+        Where-Object { $_ -and $_ -ne $onLink }
     )
 }
 
-function Select-PrimaryIPv4AddressHC {
+function Select-PrimaryIPAddressHC {
     # Get-NetIPAddress has no fixed order: the address that the default
     # gateway can be reached from is the one worth exporting
     param([Parameter(Mandatory)]$State)
 
     $addresses = @($State.Addresses)
-    $gateway = @(Get-IPv4GatewayHC -State $State)
+    $gateway = @(Get-IPGatewayHC -State $State)
 
     if ($gateway.Count) {
-        $gatewayNumber = ConvertTo-IPv4AddressNumberHC $gateway[0]
         foreach ($address in $addresses) {
-            $prefix = [int]$address.PrefixLength
-            $mask = ([int64]4294967295 -shl (32 - $prefix)) -band 4294967295
-            if (
-                (($gatewayNumber -band $mask) -eq
-                ((ConvertTo-IPv4AddressNumberHC $address.IPAddress) -band $mask))
-            ) {
+            $sameSubnet = @{
+                First        = $gateway[0]
+                Second       = [string]$address.IPAddress
+                PrefixLength = [int]$address.PrefixLength
+            }
+            if (Test-SameSubnetHC @sameSubnet) {
                 return $address
             }
         }
@@ -790,12 +979,13 @@ function Select-PrimaryIPv4AddressHC {
     $addresses[0]
 }
 
-function Get-IPv4SettingsHC {
-    # IPSettings to export for a card, or $null without IPv4 or without
-    # anything to restore
+function Get-IPSettingsHC {
+    # IPv4Settings or IPv6Settings to export for a card, or $null without
+    # that protocol or without anything to restore
     param(
         [Parameter(Mandatory)]$Adapter,
-        # Read by Get-IPv4StateHC
+        [Parameter(Mandatory)][ValidateSet('IPv4', 'IPv6')][string]$Family,
+        # Read by Get-IPStateHC
         [Parameter(Mandatory)][AllowNull()]$State
     )
     if (-not $State) {
@@ -807,26 +997,48 @@ function Get-IPv4SettingsHC {
         return $null
     }
     $settings = [ordered]@{}
-    if ($state.Dhcp) {
+    if ($State.Dhcp) {
         $settings.Dhcp = $true
     }
     else {
-        $primary = Select-PrimaryIPv4AddressHC -State $State
+        $primary = Select-PrimaryIPAddressHC -State $State
         # A placeholder, so restoring on several PCs never gives them all the
         # same address; the exported address is shown when asking for it
         $cardName = [string]$Adapter.Name -replace '[{}\r\n]', ''
-        $settings.IPAddress = (
-            "{{ipv4:IP address of network card '$cardName' " +
-            "(was $($primary.IPAddress))}}"
-        )
+        $settings.IPAddress = if ($Family -eq 'IPv6') {
+            (
+                "{{ipv6address:IPv6 address of network card '$cardName' " +
+                "(was $($primary.IPAddress))}}"
+            )
+        }
+        else {
+            (
+                "{{ipv4address:IP address of network card '$cardName' " +
+                "(was $($primary.IPAddress))}}"
+            )
+        }
         $settings.PrefixLength = [int]$primary.PrefixLength
-        $gateway = @(Get-IPv4GatewayHC -State $State)
+        $gateway = @(Get-IPGatewayHC -State $State)
         if ($gateway.Count) { $settings.DefaultGateway = $gateway[0] }
     }
-    if ($state.DnsServers.Count) {
-        $settings.DNSServers = @($state.DnsServers)
+    if ($State.DnsServers.Count) {
+        $settings.DNSServers = @($State.DnsServers)
     }
     $settings
+}
+
+function Get-ProtocolBindingParamsHC {
+    # The parameter is a wildcard pattern: [ ] * ? must match literally
+    param(
+        [Parameter(Mandatory)]$Adapter,
+        [Parameter(Mandatory)][ValidateSet('IPv4', 'IPv6')][string]$Family
+    )
+    @{
+        InterfaceDescription = (
+            [WildcardPattern]::Escape($Adapter.InterfaceDescription)
+        )
+        ComponentID          = $ipFamilies[$Family].ComponentId
+    }
 }
 #endregion
 
@@ -897,40 +1109,41 @@ if ($Action -eq 'Export') {
                 $dnsClient.UseSuffixWhenRegistering
             )
         }
-        $state = Get-IPv4StateHC -Adapter $adapter
-        $ipSettings = Get-IPv4SettingsHC -Adapter $adapter -State $state
-        if ($ipSettings) {
-            $change.IPSettings = $ipSettings
+        foreach ($family in @('IPv4', 'IPv6')) {
+            $bindingParams = Get-ProtocolBindingParamsHC -Adapter $adapter `
+                -Family $family
+            $bindingParams.ErrorAction = 'SilentlyContinue'
+            $binding = Get-NetAdapterBinding @bindingParams
+            if ($binding) {
+                $change."${family}Enabled" = [bool]$binding.Enabled
+            }
+
+            $state = Get-IPStateHC -Adapter $adapter -Family $family
+            $ipSettings = Get-IPSettingsHC -Adapter $adapter -Family $family `
+                -State $state
+            if (-not $ipSettings) { continue }
+
+            $change."${family}Settings" = $ipSettings
             if ($ipSettings.IPAddress) {
                 $addresses = @($state.Addresses)
                 $primaryAddress = (
-                    Select-PrimaryIPv4AddressHC -State $state
+                    Select-PrimaryIPAddressHC -State $state
                 ).IPAddress
                 $messages.Add(
-                    "Network card '$($adapter.Name)' has the static IPv4 " +
-                    "address $primaryAddress; it was exported as " +
+                    "Network card '$($adapter.Name)' has the static " +
+                    "$family address $primaryAddress; it was exported as " +
                     'a placeholder, so the restore asks for the address'
                 )
                 if ($addresses.Count -gt 1) {
                     $messages.Add(
                         "Network card '$($adapter.Name)' has " +
-                        "$($addresses.Count) IPv4 addresses; only " +
+                        "$($addresses.Count) $family addresses; only " +
                         "$primaryAddress was exported"
                     )
                 }
             }
         }
         $change.NetBios = Get-NetBiosSettingHC -Adapter $adapter
-        # The parameter is a wildcard pattern: [ ] * ? must match literally
-        $bindingParams = @{
-            InterfaceDescription = (
-                [WildcardPattern]::Escape($adapter.InterfaceDescription)
-            )
-            ComponentID          = 'ms_tcpip6'
-            ErrorAction          = 'SilentlyContinue'
-        }
-        $ipv6 = Get-NetAdapterBinding @bindingParams
-        if ($ipv6) { $change.IPv6Enabled = [bool]$ipv6.Enabled }
         [ordered]@{
             FindBy = [ordered]@{
                 Description = $adapter.InterfaceDescription
@@ -953,26 +1166,26 @@ if ($Action -eq 'Export') {
 else {
     #region Apply section
     Write-Verbose 'Import Network cards'
-    foreach ($card in @($Data)) {
-        $change = $card.Change
+    foreach ($entry in @($Data)) {
+        $change = $entry.Change
         $label = if ($change.NewName) {
             "'$($change.NewName)'"
         }
-        elseif ($card.FindBy.Name) {
-            "'$($card.FindBy.Name)'"
+        elseif ($entry.FindBy.Name) {
+            "'$($entry.FindBy.Name)'"
         }
-        elseif ($card.FindBy.OnlyCard -eq $true) {
+        elseif ($entry.FindBy.OnlyCard -eq $true) {
             '(the only physical card)'
         }
-        elseif ($card.FindBy.OnlyCard) {
-            "(the only $($card.FindBy.OnlyCard) card)"
+        elseif ($entry.FindBy.OnlyCard) {
+            "(the only $($entry.FindBy.OnlyCard) card)"
         }
         else {
-            "with description '$($card.FindBy.Description)'"
+            "with description '$($entry.FindBy.Description)'"
         }
         try {
             Write-Verbose "Network card $($label): find and configure"
-            $adapter = Find-CardHC -FindBy $card.FindBy
+            $adapter = Find-CardHC -FindBy $entry.FindBy
             $changes = 0
 
             #region Rename network card
@@ -1109,14 +1322,42 @@ else {
             }
             #endregion
 
-            #region Set IPv4 settings
-            if ($null -ne $change.IPSettings) {
+            #region Enable or disable IPv4 and IPv6
+            # Before the settings, as a protocol must be on to be configured
+            foreach ($family in @('IPv4', 'IPv6')) {
+                $enabledName = "${family}Enabled"
+                if ($null -eq $change.$enabledName) { continue }
+                $bindingParams = Get-ProtocolBindingParamsHC `
+                    -Adapter $adapter -Family $family
+                $binding = Get-NetAdapterBinding @bindingParams
+                if ([bool]$binding.Enabled -ne [bool]$change.$enabledName) {
+                    Write-Verbose "Network card $($label): set $family"
+                    if ($change.$enabledName) {
+                        Enable-NetAdapterBinding @bindingParams
+                        $messages.Add("Enabled $family on network card $label")
+                    }
+                    else {
+                        Disable-NetAdapterBinding @bindingParams
+                        $messages.Add(
+                            "Disabled $family on network card $label"
+                        )
+                    }
+                    $changes++
+                }
+            }
+            #endregion
+
+            #region Set IPv4 and IPv6 settings
+            foreach ($family in @('IPv4', 'IPv6')) {
+                $settings = $change."${family}Settings"
+                if ($null -eq $settings) { continue }
                 $ipParams = @{
                     Adapter  = $adapter
-                    Settings = $change.IPSettings
+                    Family   = $family
+                    Settings = $settings
                     Label    = $label
                 }
-                foreach ($message in @(Set-IPv4SettingsHC @ipParams)) {
+                foreach ($message in @(Set-IPSettingsHC @ipParams)) {
                     $messages.Add($message)
                     $changes++
                 }
@@ -1137,30 +1378,6 @@ else {
                         "Changed NetBIOS over TCP/IP of network card $label " +
                         "from '$old' to '$($change.NetBios)'"
                     )
-                    $changes++
-                }
-            }
-            #endregion
-
-            #region Enable or disable IPv6
-            if ($null -ne $change.IPv6Enabled) {
-                $bindingParams = @{
-                    InterfaceDescription = (
-                        [WildcardPattern]::Escape($adapter.InterfaceDescription)
-                    )
-                    ComponentID          = 'ms_tcpip6'
-                }
-                $binding = Get-NetAdapterBinding @bindingParams
-                if ([bool]$binding.Enabled -ne $change.IPv6Enabled) {
-                    Write-Verbose "Network card $($label): set IPv6"
-                    if ($change.IPv6Enabled) {
-                        Enable-NetAdapterBinding @bindingParams
-                        $messages.Add("Enabled IPv6 on network card $label")
-                    }
-                    else {
-                        Disable-NetAdapterBinding @bindingParams
-                        $messages.Add("Disabled IPv6 on network card $label")
-                    }
                     $changes++
                 }
             }

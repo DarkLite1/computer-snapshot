@@ -395,7 +395,7 @@ Describe 'Single-file execution' {
     It ('gives the answers for placeholders in a copied file to the ' +
         'copy, and asks before any child runs') {
         $null = New-Item -Path "$TestDrive\Files" -ItemType Directory -Force
-        'url=http://{{ipv4:Terminal server}}:1353' |
+        'url=http://{{ipv4address:Terminal server}}:1353' |
             Set-Content -LiteralPath "$TestDrive\Files\Start.ps1"
         Write-ConfigurationHC @{
             SchemaVersion = 3
@@ -422,7 +422,7 @@ Describe 'Single-file execution' {
             & (New-FakeReadValuesHC $answer) $Questions
         }
         Mock Invoke-ChildScriptHC @inModule {
-            $Data[0].PlaceholderValues['{{ipv4:Terminal server}}'] |
+            $Data[0].PlaceholderValues['{{ipv4address:Terminal server}}'] |
                 Should -Be '10.20.60.47'
             [pscustomobject]@{
                 Data     = $null
@@ -439,7 +439,7 @@ Describe 'Single-file execution' {
         $null = New-Item -Path "$TestDrive\Files" -ItemType Directory -Force
         'a={{input:First}}' |
             Set-Content -LiteralPath "$TestDrive\Files\First.txt"
-        'b={{ipv4:Second}}' |
+        'b={{ipv4address:Second}}' |
             Set-Content -LiteralPath "$TestDrive\Files\Second.txt"
         Write-ConfigurationHC @{
             SchemaVersion = 3
@@ -483,7 +483,7 @@ Describe 'Single-file execution' {
                     'input' {
                         'alpha'
                     }
-                    'ipv4' {
+                    'ipv4address' {
                         '192.0.2.20'
                     }
                 }
@@ -498,7 +498,7 @@ Describe 'Single-file execution' {
             @($Data[0].PlaceholderValues.Keys) |
                 Should -BeExactly @('{{input:First}}')
             @($Data[1].PlaceholderValues.Keys) |
-                Should -BeExactly @('{{ipv4:Second}}')
+                Should -BeExactly @('{{ipv4address:Second}}')
             $Data | ForEach-Object { $_.PlaceholderValues.Values } |
                 Should -Not -Contain 'Test-secret!42'
 
@@ -585,8 +585,8 @@ Describe 'Single-file execution' {
         }
         Should -Invoke Write-SnapshotReportHC @invoke
     }
-    It ('accepts prefix and IPv4 placeholders before the input and asks ' +
-        'each once') {
+    It ('accepts ipv4prefix and ipv4address placeholders before the input ' +
+        'and asks each once') {
         Write-ConfigurationHC @{
             SchemaVersion = 3
             Items         = @{
@@ -594,11 +594,11 @@ Describe 'Single-file execution' {
                     @{
                         FindBy = @{ Name = 'Ethernet' }
                         Change = @{
-                            IPSettings = @{
-                                IPAddress      = '{{ipv4:Address}}'
-                                PrefixLength   = '{{prefix:Prefix}}'
-                                DefaultGateway = '{{ipv4:Gateway}}'
-                                DNSServers     = @('{{ipv4:Gateway}}')
+                            IPv4Settings = @{
+                                IPAddress      = '{{ipv4address:Address}}'
+                                PrefixLength   = '{{ipv4prefix:Prefix}}'
+                                DefaultGateway = '{{ipv4address:Gateway}}'
+                                DNSServers     = @('{{ipv4address:Gateway}}')
                             }
                         }
                     }
@@ -612,7 +612,7 @@ Describe 'Single-file execution' {
             $answer = {
                 param($Field)
                 switch ($Field.Kind) {
-                    'prefix' {
+                    'ipv4prefix' {
                         '24'
                     }
                     default {
@@ -628,9 +628,78 @@ Describe 'Single-file execution' {
             & (New-FakeReadValuesHC $answer) $Questions
         }
         Mock Invoke-ChildScriptHC @inModule {
-            $settings = $Data[0].Change.IPSettings
+            $settings = $Data[0].Change.IPv4Settings
             $settings.PrefixLength | Should -Be 24
             $settings.DefaultGateway | Should -Be '192.0.2.1'
+            [pscustomobject]@{
+                Data     = $null
+                Messages = [string[]]@('Applied')
+                Errors   = [string[]]@()
+            }
+        }
+
+        (Invoke-ComputerSnapshotHC @params).Success | Should -BeTrue
+
+        $invoke = @{
+            ModuleName      = 'Execution'
+            Times           = 1
+            Exactly         = $true
+            ParameterFilter = { @($Questions).Count -eq 3 }
+        }
+        Should -Invoke Read-RestoreInputHC @invoke
+        Should -Invoke Invoke-ChildScriptHC @inModule -Times 1 -Exactly
+    }
+    It ('accepts ipv6prefix and ipv6address placeholders before the input ' +
+        'and asks each once') {
+        Write-ConfigurationHC @{
+            SchemaVersion = 3
+            Items         = @{
+                NetworkCards = @(
+                    @{
+                        FindBy = @{ Name = 'Ethernet' }
+                        Change = @{
+                            IPv6Settings = @{
+                                IPAddress      = '{{ipv6address:Address}}'
+                                PrefixLength   = '{{ipv6prefix:Prefix}}'
+                                DefaultGateway = 'fe80::1'
+                                DNSServers     = @(
+                                    '{{ipv6address:DNS}}'
+                                    '{{ipv6address:DNS}}'
+                                )
+                            }
+                        }
+                    }
+                )
+            }
+        } $path
+        $params.Action = 'RestoreSnapshot'
+        $params.Items = @('NetworkCards')
+        $params.Script = [ordered]@{ NetworkCards = $scriptPath }
+        Mock Read-RestoreInputHC @inModule {
+            $answer = {
+                param($Field)
+                switch ($Field.Kind) {
+                    'ipv6prefix' {
+                        '64'
+                    }
+                    default {
+                        if ($Field.Description -eq 'Address') {
+                            '2001:db8::10'
+                        }
+                        else {
+                            '2001:db8::53'
+                        }
+                    }
+                }
+            }
+            & (New-FakeReadValuesHC $answer) $Questions
+        }
+        Mock Invoke-ChildScriptHC @inModule {
+            $settings = $Data[0].Change.IPv6Settings
+            $settings.IPAddress | Should -Be '2001:db8::10'
+            $settings.PrefixLength | Should -Be 64
+            $settings.PrefixLength | Should -BeOfType [int]
+            $settings.DNSServers | Should -Be @('2001:db8::53', '2001:db8::53')
             [pscustomobject]@{
                 Data     = $null
                 Messages = [string[]]@('Applied')
@@ -750,8 +819,8 @@ Describe 'Single-file execution' {
                     @{
                         FindBy = @{ Name = 'Ethernet' }
                         Change = @{
-                            IPSettings = @{
-                                IPAddress      = '{{ipv4:Address}}'
+                            IPv4Settings = @{
+                                IPAddress      = '{{ipv4address:Address}}'
                                 PrefixLength   = 24
                                 DefaultGateway = '192.0.2.1'
                             }
@@ -761,7 +830,7 @@ Describe 'Single-file execution' {
             }
         } $path
         $answerPath = Join-Path $TestDrive 'subnet.answers.json'
-        '{"Answers":{"{{ipv4:Address}}":"198.51.100.10"}}' |
+        '{"Answers":{"{{ipv4address:Address}}":"198.51.100.10"}}' |
             Set-Content -LiteralPath $answerPath
         $params.Action = 'RestoreSnapshot'
         $params.Items = @('NetworkCards')
@@ -1021,7 +1090,7 @@ Describe 'Single-file execution' {
             }
         } $path
         $answerPath = Join-Path $TestDrive 'invalid.answers.json'
-        '{"Answers":{"{{ipv4:Server}}":"INVALID-PRIVATE-VALUE"}}' |
+        '{"Answers":{"{{ipv4address:Server}}":"INVALID-PRIVATE-VALUE"}}' |
             Set-Content -LiteralPath $answerPath
         $params.Action = 'RestoreSnapshot'
         $params.Items = @('UserAccounts')
@@ -1043,9 +1112,9 @@ Describe 'Single-file execution' {
     It ('passes file-template answers to the copy section during ' +
         'unattended restores') {
         $source = Join-Path $TestDrive 'answer-template.txt'
-        'host={{ipv4:Server}}' | Set-Content -LiteralPath $source
+        'host={{ipv4address:Server}}' | Set-Content -LiteralPath $source
         $answerPath = Join-Path $TestDrive 'file-template.answers.json'
-        '{"Answers":{"{{ipv4:Server}}":"192.0.2.10"}}' |
+        '{"Answers":{"{{ipv4address:Server}}":"192.0.2.10"}}' |
             Set-Content -LiteralPath $answerPath
         Write-ConfigurationHC @{
             SchemaVersion = 3
@@ -1070,7 +1139,8 @@ Describe 'Single-file execution' {
             Times           = 1
             Exactly         = $true
             ParameterFilter = {
-                $Data[0].PlaceholderValues['{{ipv4:Server}}'] -eq '192.0.2.10'
+                $Data[0].PlaceholderValues['{{ipv4address:Server}}'] -eq
+                '192.0.2.10'
             }
         }
         Should -Invoke Invoke-ChildScriptHC @invoke

@@ -528,18 +528,44 @@ function ConvertTo-IPv4NumberHC {
     )
 }
 
+function Test-IPv6AddressTextHC {
+    # An IPv6 address in any spelling, without brackets or a zone id
+    param($Value)
+
+    $address = $null
+
+    $Value -is [string] -and
+    $Value -notmatch '[\[\]%]' -and
+    [Net.IPAddress]::TryParse($Value, [ref]$address) -and
+    $address.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6
+}
+
 function Get-IPSettingsProblemHC {
     <#
     .SYNOPSIS
-        Problems in NetworkCards IPSettings, each starting with the property.
+        Problems in the IPv4Settings or IPv6Settings of a NetworkCards entry,
+        each starting with the property.
     .DESCRIPTION
         Placeholders are accepted as they are; the values that replace them
         are checked again after the restore-time input.
     #>
-    param($Settings)
+    param(
+        $Settings,
+        [ValidateSet('IPv4', 'IPv6')][string]$Family = 'IPv4'
+    )
 
     $names = @(Get-PropertiesHC $Settings)
-    $ipv4Placeholder = '\A\{\{ipv4:[^{}\r\n]+\}\}\z'
+    $isV6 = $Family -eq 'IPv6'
+    $addressKind = if ($isV6) { 'ipv6address' } else { 'ipv4address' }
+    $prefixKind = if ($isV6) { 'ipv6prefix' } else { 'ipv4prefix' }
+    $maxPrefix = if ($isV6) { 128 } else { 32 }
+    $example = if ($isV6) { '2001:db8::10' } else { '192.0.2.10' }
+    $addressPlaceholder = "\A\{\{${addressKind}:[^{}\r\n]+\}\}\z"
+    $testAddress = {
+        param($Value)
+        if ($isV6) { Test-IPv6AddressTextHC $Value }
+        else { $null -ne (ConvertTo-IPv4NumberHC $Value) }
+    }
 
     if ($Settings.Dhcp -eq $true) {
         foreach ($name in @('IPAddress', 'PrefixLength', 'DefaultGateway')) {
@@ -567,17 +593,22 @@ function Get-IPSettingsProblemHC {
     foreach ($name in @('IPAddress', 'DefaultGateway')) {
         if (
             $names -notcontains $name -or
-            $Settings.$name -match $ipv4Placeholder
+            $Settings.$name -match $addressPlaceholder
         ) {
             continue
         }
 
-        $values[$name] = ConvertTo-IPv4NumberHC $Settings.$name
+        $values[$name] = if ($isV6) {
+            if (Test-IPv6AddressTextHC $Settings.$name) { $true }
+        }
+        else {
+            ConvertTo-IPv4NumberHC $Settings.$name
+        }
 
         if ($null -eq $values[$name]) {
             (
-                ".${name}: '$($Settings.$name)' is not an IPv4 address " +
-                'such as 192.0.2.10'
+                ".${name}: '$($Settings.$name)' is not an $Family address " +
+                "such as $example"
             )
         }
     }
@@ -586,10 +617,10 @@ function Get-IPSettingsProblemHC {
 
     if ($names -contains 'PrefixLength') {
         if ($prefix -is [string]) {
-            if ($prefix -notmatch '\A\{\{prefix:[^{}\r\n]+\}\}\z') {
+            if ($prefix -notmatch "\A\{\{${prefixKind}:[^{}\r\n]+\}\}\z") {
                 (
-                    '.PrefixLength: expected a number from 1 to 32, or ' +
-                    '{{prefix:Description}}'
+                    ".PrefixLength: expected a number from 1 to $maxPrefix, " +
+                    "or {{${prefixKind}:Description}}"
                 )
             }
 
@@ -597,7 +628,10 @@ function Get-IPSettingsProblemHC {
         }
     }
 
+    # An IPv6 default gateway is often a link-local address outside the
+    # subnet of the address, so only IPv4 is compared
     if (
+        -not $isV6 -and
         $null -ne $values.IPAddress -and
         $null -ne $values.DefaultGateway -and
         ($prefix -is [int] -or $prefix -is [long]) -and
@@ -621,12 +655,12 @@ function Get-IPSettingsProblemHC {
 
     for ($index = 0; $index -lt $servers.Count; $index++) {
         if (
-            $servers[$index] -notmatch $ipv4Placeholder -and
-            $null -eq (ConvertTo-IPv4NumberHC $servers[$index])
+            $servers[$index] -notmatch $addressPlaceholder -and
+            -not (& $testAddress $servers[$index])
         ) {
             (
                 ".DNSServers[$index]: '$($servers[$index])' is not an " +
-                'IPv4 address such as 192.0.2.10'
+                "$Family address such as $example"
             )
         }
     }
@@ -1040,27 +1074,45 @@ function Test-ConfigurationHC {
             }
             'NetworkCards' {
                 for ($index = 0; $index -lt $data.Count; $index++) {
-                    $ipSettings = $data[$index].Change.IPSettings
+                    $change = $data[$index].Change
 
-                    if ($null -eq $ipSettings) {
-                        continue
-                    }
+                    foreach ($family in @('IPv4', 'IPv6')) {
+                        $settingsName = "${family}Settings"
+                        $enabledName = "${family}Enabled"
+                        $settings = $change.$settingsName
 
-                    $settingsProblems = @(
-                        Get-IPSettingsProblemHC -Settings $ipSettings
-                    )
+                        if ($null -eq $settings) {
+                            continue
+                        }
 
-                    foreach ($problem in $settingsProblems) {
-                        $problems.Add(
-                            "${location}[$index].Change.IPSettings$problem"
+                        $settingsProblems = @(
+                            Get-IPSettingsProblemHC -Settings $settings `
+                                -Family $family
                         )
+
+                        foreach ($problem in $settingsProblems) {
+                            $problems.Add(
+                                "${location}[$index].Change." +
+                                "$settingsName$problem"
+                            )
+                        }
+
+                        if ($change.$enabledName -eq $false) {
+                            $problems.Add(
+                                "${location}[$index].Change.${settingsName}: " +
+                                "not used with $enabledName false; remove " +
+                                "it, or set $enabledName to true"
+                            )
+                        }
                     }
                 }
             }
             'HostsFileEntries' {
                 # Each host name points to one address and is not also removed
                 $addressOf = @{}
-                $placeholder = '\A\{\{(?:ipv4|input):[^{}\r\n]+\}\}\z'
+                $placeholder = (
+                    '\A\{\{(?:ipv4address|ipv6address|input):[^{}\r\n]+\}\}\z'
+                )
 
                 for ($index = 0; $index -lt $data.Count; $index++) {
                     $entry = $data[$index]

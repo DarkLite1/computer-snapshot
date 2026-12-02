@@ -14,7 +14,7 @@ Describe 'Restore input placeholders' {
             '{"UserAccounts":[{"Name":"{{input:Account name}}",' +
             '"Password":"{{password:Account password}}","Enabled":false}],' +
             '"UserGroups":[],' +
-            '"NetworkCards":[{"Address":"{{ipv4:IPv4 address}}"}],' +
+            '"NetworkCards":[{"Address":"{{ipv4address:IPv4 address}}"}],' +
             '"CreateFolders":{"FolderPaths":["{{input:Account name}}"],' +
             '"Comment":"{{input:Ignored}}"},"Number":24,"Nothing":null}'
         ) | ConvertFrom-Json
@@ -25,7 +25,7 @@ Describe 'Restore input placeholders' {
             switch ($field.Kind) {
                 'input' { 'Example' }
                 'password' { 'Test-only password!"\$' }
-                'ipv4' { '192.0.2.10' }
+                'ipv4address' { '192.0.2.10' }
             }
         }
         $result = Resolve-RestoreInputHC -Items $items -ReadValues $readValues
@@ -80,14 +80,14 @@ Describe 'Restore input placeholders' {
             '"Description":"Kiosk account of {{input:Site}}"}],' +
             '"CreateFolders":{"FolderPaths":' +
             '["C:\\Sites\\{{input:Site}}\\{{input:Lane}}"]},' +
-            '"HostsFileEntries":[{"IPAddress":"{{ipv4:Printer}}",' +
+            '"HostsFileEntries":[{"IPAddress":"{{ipv4address:Printer}}",' +
             '"Hostnames":["printer-{{input:Site}}"]}],' +
-            '"Other":{"Url":"http://{{ipv4:Printer}}:631/{{input:Lane}}"}}'
+            '"Other":{"Url":"http://{{ipv4address:Printer}}:631/{{input:Lane}}"}}'
         ) | ConvertFrom-Json
         $fakeAnswers = @{
-            '{{input:Site}}'   = 'gent'
-            '{{input:Lane}}'   = '{{input:Site}}'
-            '{{ipv4:Printer}}' = '192.0.2.10'
+            '{{input:Site}}'          = 'gent'
+            '{{input:Lane}}'          = '{{input:Site}}'
+            '{{ipv4address:Printer}}' = '192.0.2.10'
         }
         $script:asked = @()
         $readValues = New-FakeReadValuesHC {
@@ -113,13 +113,30 @@ Describe 'Restore input placeholders' {
     It 'refuses a <Kind> placeholder combined with other text' -ForEach @(
         @{ Kind = 'password' }
         @{ Kind = 'number' }
-        @{ Kind = 'prefix' }
+        @{ Kind = 'ipv4prefix' }
+        @{ Kind = 'ipv6prefix' }
     ) {
         {
             Get-RestoreInputFieldsHC -Data @{
                 A = "x {{${Kind}:Value}}"
             }
         } | Should -Throw "*{{${Kind}:Description}} must be the whole value*"
+    }
+    It 'combines an IPv6 placeholder with other text and asks for it once' {
+        $items = @{
+            Other = @{
+                Url = 'http://[{{ipv6address:Server}}]:631/ [{{ipv6address:Server}}]'
+            }
+        }
+        $fields = @(Get-RestoreInputFieldsHC -Data $items)
+
+        $fields.Count | Should -Be 2
+        $fields.Kind | Should -Be @('ipv6address', 'ipv6address')
+
+        $readValues = New-FakeReadValuesHC { '2001:db8::10' }
+        $null = Resolve-RestoreInputHC -Items $items -ReadValues $readValues
+        $items.Other.Url |
+            Should -BeExactly 'http://[2001:db8::10]:631/ [2001:db8::10]'
     }
     It 'refuses a password combined with text even next to allowed ones' {
         {
@@ -131,11 +148,15 @@ Describe 'Restore input placeholders' {
     It ('validates required values and canonical IPv4 addresses without ' +
         'exposing the value') {
         foreach ($value in @('', ' ', '999.1.1.1', '127.1', '::1')) {
-            Test-RestoreInputValueHC -Kind ipv4 -Value $value | Should -BeFalse
+            Test-RestoreInputValueHC -Kind ipv4address -Value $value |
+                Should -BeFalse
         }
-        Test-RestoreInputValueHC -Kind ipv4 -Value '192.0.2.10' | Should -BeTrue
+        Test-RestoreInputValueHC -Kind ipv4address -Value '192.0.2.10' |
+            Should -BeTrue
 
-        $items = @{ NetworkCards = @(@{ Address = '{{ipv4:Address}}' }) }
+        $items = @{
+            NetworkCards = @(@{ Address = '{{ipv4address:Address}}' })
+        }
         {
             $readValues = New-FakeReadValuesHC {
                 'invalid-address'
@@ -150,30 +171,88 @@ Describe 'Restore input placeholders' {
         Protect-RestoreInputTextHC @protectParams |
             Should -Be 'Failed: [redacted]'
     }
-    It 'asks for a prefix length from 1 to 32 and stores it as a number' {
-        foreach ($value in @('', '0', '33', '024', '24.0', ' 24', 'abc')) {
-            Test-RestoreInputValueHC -Kind prefix -Value $value |
+    It 'validates IPv6 addresses in any spelling, but no zone or brackets' {
+        foreach ($value in @(
+                '', ' ', '10.0.0.1', '2001:db8::g', '[2001:db8::10]',
+                'fe80::1%12', '2001:db8::10/64'
+            )) {
+            Test-RestoreInputValueHC -Kind ipv6address -Value $value |
                 Should -BeFalse -Because "'$value'"
         }
-        foreach ($value in @('1', '24', '32')) {
-            Test-RestoreInputValueHC -Kind prefix -Value $value | Should -BeTrue
+        foreach ($value in @('::1', '2001:db8::10', '2001:DB8:0:0::10', 'fe80::1')) {
+            Test-RestoreInputValueHC -Kind ipv6address -Value $value |
+                Should -BeTrue -Because "'$value'"
+        }
+        Test-RestoreInputValueHC -Kind ipv4address -Value '2001:db8::10' |
+            Should -BeFalse
+
+        $items = @{
+            NetworkCards = @(@{ Address = '{{ipv6address:Address}}' })
+        }
+        $readValues = New-FakeReadValuesHC { '2001:db8::10' }
+        $null = Resolve-RestoreInputHC -Items $items -ReadValues $readValues
+        $items.NetworkCards[0].Address | Should -BeExactly '2001:db8::10'
+        {
+            $items = @{ A = @{ P = '{{ipv6address:P}}' } }
+            $readValues = New-FakeReadValuesHC { '192.0.2.10' }
+            Resolve-RestoreInputHC -Items $items -ReadValues $readValues
+        } | Should -Throw '*supplied input is empty or invalid*'
+    }
+    It 'asks for an IPv6 prefix length from 1 to 128 and stores it as a number' {
+        foreach ($value in @('', '0', '129', '064', '24.0', ' 64', 'abc', '200')) {
+            Test-RestoreInputValueHC -Kind ipv6prefix -Value $value |
+                Should -BeFalse -Because "'$value'"
+        }
+        foreach ($value in @('1', '24', '64', '99', '100', '119', '120', '128')) {
+            Test-RestoreInputValueHC -Kind ipv6prefix -Value $value |
+                Should -BeTrue -Because "'$value'"
         }
 
         $items = (
             '{"NetworkCards":[{"InterfaceAlias":"Ethernet",' +
-            '"IPSettings":{"IPAddress":"{{ipv4:Address}}",' +
-            '"PrefixLength":"{{prefix:Prefix length}}"}}]}'
+            '"IPv6Settings":{"IPAddress":"{{ipv6address:Address}}",' +
+            '"PrefixLength":"{{ipv6prefix:Prefix length}}"}}]}'
         ) | ConvertFrom-Json
         $readValues = New-FakeReadValuesHC {
             param($field)
-            if ($field.Kind -eq 'prefix') { '24' } else { '10.20.67.2' }
+            if ($field.Kind -eq 'ipv6prefix') { '64' } else { '2001:db8::10' }
         }
         $null = Resolve-RestoreInputHC -Items $items -ReadValues $readValues
-        $items.NetworkCards[0].IPSettings.PrefixLength | Should -BeOfType [int]
-        $items.NetworkCards[0].IPSettings.PrefixLength | Should -Be 24
+        $items.NetworkCards[0].IPv6Settings.PrefixLength |
+            Should -BeOfType [int]
+        $items.NetworkCards[0].IPv6Settings.PrefixLength | Should -Be 64
 
         {
-            $badItems = @{ A = @{ P = '{{prefix:P}}' } }
+            $badItems = @{ A = @{ P = '{{ipv6prefix:P}}' } }
+            $readValues = New-FakeReadValuesHC { '129' }
+            Resolve-RestoreInputHC -Items $badItems -ReadValues $readValues
+        } | Should -Throw '*supplied input is empty or invalid*'
+    }
+    It 'asks for a prefix length from 1 to 32 and stores it as a number' {
+        foreach ($value in @('', '0', '33', '024', '24.0', ' 24', 'abc')) {
+            Test-RestoreInputValueHC -Kind ipv4prefix -Value $value |
+                Should -BeFalse -Because "'$value'"
+        }
+        foreach ($value in @('1', '24', '32')) {
+            Test-RestoreInputValueHC -Kind ipv4prefix -Value $value |
+                Should -BeTrue
+        }
+
+        $items = (
+            '{"NetworkCards":[{"InterfaceAlias":"Ethernet",' +
+            '"IPv4Settings":{"IPAddress":"{{ipv4address:Address}}",' +
+            '"PrefixLength":"{{ipv4prefix:Prefix length}}"}}]}'
+        ) | ConvertFrom-Json
+        $readValues = New-FakeReadValuesHC {
+            param($field)
+            if ($field.Kind -eq 'ipv4prefix') { '24' } else { '10.20.67.2' }
+        }
+        $null = Resolve-RestoreInputHC -Items $items -ReadValues $readValues
+        $items.NetworkCards[0].IPv4Settings.PrefixLength | Should -BeOfType [int]
+        $items.NetworkCards[0].IPv4Settings.PrefixLength | Should -Be 24
+
+        {
+            $badItems = @{ A = @{ P = '{{ipv4prefix:P}}' } }
             $readValues = New-FakeReadValuesHC { '40' }
             Resolve-RestoreInputHC -Items $badItems -ReadValues $readValues
         } | Should -Throw '*supplied input is empty or invalid*'
@@ -255,8 +334,8 @@ Describe 'Restore input placeholders' {
     It ('asks for placeholders inside files that are filled in while ' +
         'copying, once per placeholder') {
         $null = New-Item -Path "$TestDrive\Files" -ItemType Directory -Force
-        ('http://{{ipv4:Server}}:1353/?ref={{input:Reference}}' +
-            "`r`nagain {{ipv4:Server}}") |
+        ('http://{{ipv4address:Server}}:1353/?ref={{input:Reference}}' +
+            "`r`nagain {{ipv4address:Server}}") |
             Set-Content -LiteralPath "$TestDrive\Files\Start.ps1"
         $items = @{
             CopyFilesFolders = @(
@@ -267,7 +346,10 @@ Describe 'Restore input placeholders' {
                 }
             )
             HostsFileEntries = @(
-                @{ IPAddress = '{{ipv4:Server}}'; Hostnames = @('server') }
+                @{
+                    IPAddress = '{{ipv4address:Server}}'
+                    Hostnames = @('server')
+                }
             )
         }
         $script:asked = @()
@@ -277,12 +359,13 @@ Describe 'Restore input placeholders' {
             ReadValues = (New-FakeReadValuesHC {
                 param($field)
                 $script:asked += $field.Placeholder
-                if ($field.Kind -eq 'ipv4') { '10.20.60.47' } else { 'TRM_01' }
+                if ($field.Kind -eq 'ipv4address') { '10.20.60.47' }
+                else { 'TRM_01' }
             })
         }
         $result = Resolve-RestoreInputHC @resolveParams
 
-        $asked | Should -Be @('{{ipv4:Server}}', '{{input:Reference}}')
+        $asked | Should -Be @('{{ipv4address:Server}}', '{{input:Reference}}')
         $result.Values['{{input:Reference}}'] | Should -Be 'TRM_01'
         $items.HostsFileEntries[0].IPAddress | Should -Be '10.20.60.47'
         $items.CopyFilesFolders[0].From | Should -Be 'Files\Start.ps1'
@@ -292,7 +375,7 @@ Describe 'Restore input placeholders' {
             Get-TextInputFieldsHC -Text 'pw={{password:Secret}}' -Path 'File'
         } | Should -Throw '*not allowed in a file*plain text*'
         {
-            Get-TextInputFieldsHC -Text 'ip={{ipv4:Server' -Path 'File'
+            Get-TextInputFieldsHC -Text 'ip={{ipv4address:Server' -Path 'File'
         } | Should -Throw '*complete*'
         @(Get-TextInputFieldsHC -Text 'no placeholders' -Path 'File').Count |
             Should -Be 0
@@ -356,9 +439,14 @@ Describe 'Restore input questions and their rules' {
             Maximum = 1440
         }
         @{
-            Path    = 'Items.NetworkCards[0].Change.IPSettings.PrefixLength'
+            Path    = 'Items.NetworkCards[0].Change.IPv4Settings.PrefixLength'
             Minimum = 1
             Maximum = 32
+        }
+        @{
+            Path    = 'Items.NetworkCards[0].Change.IPv6Settings.PrefixLength'
+            Minimum = 1
+            Maximum = 128
         }
     ) {
         $rule = Get-RestoreInputRuleHC -Path $Path -Schema $schema
@@ -445,7 +533,7 @@ Describe 'Restore input questions and their rules' {
         $items = [ordered]@{
             HostsFileEntries = @(
                 [ordered]@{
-                    IPAddress = '{{ipv4:Server}}'
+                    IPAddress = '{{ipv4address:Server}}'
                     Hostnames = @('{{input:Host}}')
                 }
             )
@@ -458,7 +546,7 @@ Describe 'Restore input questions and their rules' {
                 )
             }
             NtpTimeServers   = [ordered]@{
-                TimeServerNames = @('{{ipv4:Server}}')
+                TimeServerNames = @('{{ipv4address:Server}}')
             }
         }
         $fields = @(Get-RestoreInputFieldsHC -Data $items)
@@ -470,7 +558,7 @@ Describe 'Restore input questions and their rules' {
         $questions = @(Get-RestoreInputQuestionHC @questionParams)
 
         @($questions.Placeholder) | Should -Be @(
-            '{{ipv4:Server}}', '{{input:Host}}', '{{number:Minutes}}'
+            '{{ipv4address:Server}}', '{{input:Host}}', '{{number:Minutes}}'
         )
         @($questions.Section) | Should -Be @(
             'Hosts file', 'Hosts file', 'Software'
@@ -482,14 +570,24 @@ Describe 'Restore input questions and their rules' {
     It 'explains <Value> for a <Kind> answer as <Expected>' -ForEach @(
         @{ Kind = 'input'; Value = ' '; Expected = 'A value is required.' }
         @{
-            Kind     = 'ipv4'
+            Kind     = 'ipv4address'
             Value    = '10.0.0'
             Expected = 'Enter an IPv4 address, such as 192.0.2.10.'
         }
         @{
-            Kind     = 'prefix'
+            Kind     = 'ipv4prefix'
             Value    = '33'
             Expected = 'Enter a prefix length from 1 to 32, such as 24.'
+        }
+        @{
+            Kind     = 'ipv6address'
+            Value    = '192.0.2.10'
+            Expected = 'Enter an IPv6 address, such as 2001:db8::10.'
+        }
+        @{
+            Kind     = 'ipv6prefix'
+            Value    = '129'
+            Expected = 'Enter a prefix length from 1 to 128, such as 64.'
         }
         @{
             Kind     = 'number'

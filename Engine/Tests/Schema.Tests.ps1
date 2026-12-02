@@ -59,7 +59,7 @@ Describe 'Schema contract' {
             switch ($field.Kind) {
                 'input' { 'Example' }
                 'password' { 'Test-only password!42' }
-                'ipv4' { '192.0.2.10' }
+                'ipv4address' { '192.0.2.10' }
             }
         }
         $resolveParams = @{
@@ -207,8 +207,10 @@ Describe 'Schema contract' {
                 switch ($field.Kind) {
                     'number' { '30' }
                     'password' { 'Test-only password!42' }
-                    'ipv4' { '192.0.2.10' }
-                    'prefix' { '24' }
+                    'ipv4address' { '192.0.2.10' }
+                    'ipv4prefix' { '24' }
+                    'ipv6address' { '2001:db8::10' }
+                    'ipv6prefix' { '64' }
                     default { 'Example' }
                 }
             }
@@ -595,7 +597,7 @@ Describe 'Schema contract' {
                 StartCustomScriptsAfter = @(
                     @{
                         Path             = 'C:\Windows\notepad.exe'
-                        SuccessExitCodes = @(0, '{{prefix:Code}}')
+                        SuccessExitCodes = @(0, '{{ipv4prefix:Code}}')
                     }
                 )
             }
@@ -645,7 +647,7 @@ Describe 'Schema contract' {
             $card = @{
                 FindBy = @{ Name = 'Ethernet' }
                 Change = @{
-                    IPSettings = @{
+                    IPv4Settings = @{
                         IPAddress    = '10.20.67.2'
                         PrefixLength = $prefix
                     }
@@ -661,11 +663,12 @@ Describe 'Schema contract' {
         $problems = @(& $test 'abc')
         $problems.Count | Should -Be 1 -Because ($problems -join '; ')
         $problems[0] | Should -BeLike (
-            '*IPSettings.PrefixLength: expected a number from 1 to 32, or ' +
-            '{{prefix:Description}}'
+            '*IPv4Settings.PrefixLength: expected a number from 1 to 32, or ' +
+            '{{ipv4prefix:Description}}'
         )
-        @(& $test '{{prefix:P}}').Count | Should -Be 0
+        @(& $test '{{ipv4prefix:P}}').Count | Should -Be 0
         @(& $test '{{number:P}}').Count | Should -Be 1
+        @(& $test '{{ipv6prefix:P}}').Count | Should -Be 1
     }
     It ('finds a network card by exactly one of FindBy.Description, ' +
         'FindBy.Name and FindBy.OnlyCard') {
@@ -723,13 +726,13 @@ Describe 'Schema contract' {
             Change = @{ NewName = 'LAN'; DnsSuffix = '' }
         } | Should -BeNullOrEmpty
     }
-    It ('checks IP settings, accepting placeholders before the restore ' +
+    It ('checks IPv4 settings, accepting placeholders before the restore ' +
         'asks for them') {
         $test = {
             param($settings)
             $card = @{
                 FindBy = @{ Name = 'Ethernet' }
-                Change = @{ IPSettings = $settings }
+                Change = @{ IPv4Settings = $settings }
             }
             $document = @{
                 SchemaVersion = 3
@@ -745,43 +748,156 @@ Describe 'Schema contract' {
             DNSServers     = @('10.75.38.23')
         } | Should -BeNullOrEmpty
         & $test @{
-            IPAddress      = '{{ipv4:Address}}'
-            PrefixLength   = '{{prefix:Prefix}}'
-            DefaultGateway = '{{ipv4:Gateway}}'
-            DNSServers     = @('{{ipv4:DNS}}')
+            IPAddress      = '{{ipv4address:Address}}'
+            PrefixLength   = '{{ipv4prefix:Prefix}}'
+            DefaultGateway = '{{ipv4address:Gateway}}'
+            DNSServers     = @('{{ipv4address:DNS}}')
         } | Should -BeNullOrEmpty
         & $test @{ Dhcp = $true; DNSServers = @() } | Should -BeNullOrEmpty
         & $test @{ IPAddress = '10.20.67.2' } |
-        Should -Match 'IPSettings.PrefixLength: required for a static address'
+        Should -Match 'IPv4Settings.PrefixLength: required for a static address'
         & $test @{ Dhcp = $true; IPAddress = '10.20.67.2' } |
-        Should -Match 'IPSettings.IPAddress: not used with Dhcp true'
+        Should -Match 'IPv4Settings.IPAddress: not used with Dhcp true'
         & $test @{ IPAddress = '10.20.67.300'; PrefixLength = 24 } |
         Should -Match (
-            "IPSettings.IPAddress: '10.20.67.300' is not an IPv4 address"
+            "IPv4Settings.IPAddress: '10.20.67.300' is not an IPv4 address"
+        )
+        & $test @{ IPAddress = '2001:db8::10'; PrefixLength = 24 } |
+        Should -Match (
+            "IPv4Settings.IPAddress: '2001:db8::10' is not an IPv4 address"
         )
         & $test @{
             IPAddress      = '10.20.67.2'
             PrefixLength   = 24
             DefaultGateway = '10.20.68.1'
         } | Should -Match (
-            "IPSettings.DefaultGateway: '10.20.68.1' is not in the subnet " +
+            "IPv4Settings.DefaultGateway: '10.20.68.1' is not in the subnet " +
             'of 10.20.67.2/24'
         )
         & $test @{ IPAddress = '10.20.67.2'; PrefixLength = 40 } |
-        Should -Match 'IPSettings.PrefixLength: expected a number from 1 to 32'
+        Should -Match 'IPv4Settings.PrefixLength: expected a number from 1 to 32'
         & $test @{ IPAddress = '10.20.67.2'; PrefixLength = '24' } |
         Should -Match (
-            'IPSettings.PrefixLength: expected a number from 1 to 32, or ' +
-            '\{\{prefix:Description\}\}'
+            'IPv4Settings.PrefixLength: expected a number from 1 to 32, or ' +
+            '\{\{ipv4prefix:Description\}\}'
         )
         & $test @{
             IPAddress    = '10.20.67.2'
             PrefixLength = 24
             DNSServers   = @('dns.contoso.com')
         } | Should -Match (
-            "IPSettings.DNSServers\[0\]: 'dns.contoso.com' is not an IPv4 " +
+            "IPv4Settings.DNSServers\[0\]: 'dns.contoso.com' is not an IPv4 " +
             'address'
         )
+        & $test @{
+            IPAddress    = '10.20.67.2'
+            PrefixLength = 24
+            DNSServers   = @('2001:db8::53')
+        } | Should -Match (
+            "IPv4Settings.DNSServers\[0\]: '2001:db8::53' is not an IPv4 " +
+            'address'
+        )
+    }
+    It ('checks IPv6 settings, accepting placeholders before the restore ' +
+        'asks for them') {
+        $test = {
+            param($settings)
+            $card = @{
+                FindBy = @{ Name = 'Ethernet' }
+                Change = @{ IPv6Settings = $settings }
+            }
+            $document = @{
+                SchemaVersion = 3
+                Items         = @{ NetworkCards = @($card) }
+            }
+            @(Test-ConfigurationHC $document $TestDrive) -join ';'
+        }
+
+        & $test @{
+            IPAddress      = '2001:db8:10::10'
+            PrefixLength   = 64
+            DefaultGateway = 'fe80::1'
+            DNSServers     = @('2001:db8::53', '2001:DB8::54')
+        } | Should -BeNullOrEmpty -Because (
+            'a link-local gateway is outside the subnet and spelling is free'
+        )
+        & $test @{
+            IPAddress      = '{{ipv6address:Address}}'
+            PrefixLength   = '{{ipv6prefix:Prefix}}'
+            DefaultGateway = '{{ipv6address:Gateway}}'
+            DNSServers     = @('{{ipv6address:DNS}}')
+        } | Should -BeNullOrEmpty
+        & $test @{ Dhcp = $true; DNSServers = @() } | Should -BeNullOrEmpty
+        & $test @{ IPAddress = '2001:db8::10' } |
+        Should -Match 'IPv6Settings.PrefixLength: required for a static address'
+        & $test @{ Dhcp = $true; PrefixLength = 64 } |
+        Should -Match 'IPv6Settings.PrefixLength: not used with Dhcp true'
+        & $test @{ IPAddress = '10.20.67.2'; PrefixLength = 64 } |
+        Should -Match (
+            "IPv6Settings.IPAddress: '10.20.67.2' is not an IPv6 address " +
+            'such as 2001:db8::10'
+        )
+        & $test @{ IPAddress = '2001:db8::10%12'; PrefixLength = 64 } |
+        Should -Match "IPv6Settings.IPAddress: '2001:db8::10%12' is not an"
+        & $test @{ IPAddress = '2001:db8::10'; PrefixLength = 64
+            DefaultGateway = '{{ipv4address:Gateway}}'
+        } | Should -Match 'IPv6Settings.DefaultGateway: .* is not an IPv6'
+        & $test @{ IPAddress = '2001:db8::10'; PrefixLength = 129 } |
+        Should -Match (
+            'IPv6Settings.PrefixLength: expected a number from 1 to 128'
+        )
+        & $test @{ IPAddress = '2001:db8::10'; PrefixLength = 64 } |
+        Should -BeNullOrEmpty
+        & $test @{ IPAddress = '2001:db8::10'; PrefixLength = '64' } |
+        Should -Match (
+            'IPv6Settings.PrefixLength: expected a number from 1 to 128, or ' +
+            '\{\{ipv6prefix:Description\}\}'
+        )
+        & $test @{
+            IPAddress    = '2001:db8::10'
+            PrefixLength = '{{ipv4prefix:Prefix}}'
+        } | Should -Match 'IPv6Settings.PrefixLength: expected a number'
+        & $test @{
+            IPAddress    = '2001:db8::10'
+            PrefixLength = 64
+            DNSServers   = @('10.75.38.23')
+        } | Should -Match (
+            "IPv6Settings.DNSServers\[0\]: '10.75.38.23' is not an IPv6 " +
+            'address'
+        )
+        & $test @{ Dhcp = $true; Unknown = 1 } |
+        Should -Match 'IPv6Settings.Unknown: unknown property'
+    }
+    It ('refuses IPv4Settings or IPv6Settings for a protocol that the same ' +
+        'entry turns off') {
+        $test = {
+            param($change)
+            $document = @{
+                SchemaVersion = 3
+                Items         = @{
+                    NetworkCards = @(
+                        @{ FindBy = @{ Name = 'Ethernet' }; Change = $change }
+                    )
+                }
+            }
+            @(Test-ConfigurationHC $document $TestDrive) -join ';'
+        }
+
+        & $test @{ IPv6Enabled = $false; IPv6Settings = @{ Dhcp = $true } } |
+        Should -Match (
+            'Change.IPv6Settings: not used with IPv6Enabled false; remove ' +
+            'it, or set IPv6Enabled to true'
+        )
+        & $test @{ IPv4Enabled = $false; IPv4Settings = @{ Dhcp = $true } } |
+        Should -Match 'Change.IPv4Settings: not used with IPv4Enabled false'
+        & $test @{ IPv4Enabled = $false; IPv6Settings = @{ Dhcp = $true } } |
+        Should -BeNullOrEmpty
+        & $test @{ IPv6Enabled = $true; IPv6Settings = @{ Dhcp = $true } } |
+        Should -BeNullOrEmpty
+        & $test @{ IPv6Enabled = 'no' } |
+        Should -Match 'Change.IPv6Enabled'
+        & $test @{ IPSettings = @{ Dhcp = $true } } |
+        Should -Match 'Change.IPSettings: unknown property'
     }
     It ('checks hosts file entries: addresses, host names, Remove and one ' +
         'address per name') {
@@ -799,7 +915,7 @@ Describe 'Schema contract' {
             @{ IPAddress = 'fd00::47'; Hostnames = @('b') }
         ) | Should -BeNullOrEmpty
         & $test @(
-            @{ IPAddress = '{{ipv4:Address}}'; Hostnames = @('c') }
+            @{ IPAddress = '{{ipv4address:Address}}'; Hostnames = @('c') }
             @{ Action = 'Remove'; Hostnames = @('old') }
         ) | Should -BeNullOrEmpty
         & $test @(@{ IPAddress = '10.20.60'; Hostnames = @('a') }) |

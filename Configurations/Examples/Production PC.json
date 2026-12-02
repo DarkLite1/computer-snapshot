@@ -58,23 +58,23 @@
           "RegisterInDns": false,
           "NetBios": "Disabled",
           "IPv6Enabled": false,
-          "IPSettings": {
-            "IPAddress": "{{ipv4:IP address of this production PC}}",
-            "PrefixLength": "{{prefix:Prefix length of the production network, such as 24}}",
-            "DefaultGateway": "{{ipv4:Default gateway of the production network}}"
+          "IPv4Settings": {
+            "IPAddress": "{{ipv4address:IP address of this production PC}}",
+            "PrefixLength": "{{ipv4prefix:Prefix length of the production network, such as 24}}",
+            "DefaultGateway": "{{ipv4address:Default gateway of the production network}}"
           }
         }
       }
     ],
     "HostsFileEntries": [
       {
-        "IPAddress": "{{ipv4:IP address of the PLC}}",
+        "IPAddress": "{{ipv4address:IP address of the PLC}}",
         "Hostnames": ["plc01"]
       }
     ],
     "NtpTimeServers": {
       "SyncTimeWithDomain": false,
-      "TimeServerNames": ["{{ipv4:IP address of the NTP time server}}"]
+      "TimeServerNames": ["{{ipv4address:IP address of the NTP time server}}"]
     },
     "PowerSettings": {
       "ActivePlan": "HighPerformance",

@@ -10,7 +10,7 @@ Part of the [Computer Snapshot README](../../README.MD); the format of every set
 "HostsFileEntries": [
   { "IPAddress": "10.20.60.47", "Hostnames": ["belsdaise0001", "belsdaise0001.grouphc.net"] },
   { "IPAddress": "fd00::47", "Hostnames": ["belsdaise0001-v6.grouphc.net"] },
-  { "IPAddress": "{{ipv4:IP address of the print server}}", "Hostnames": ["printserver"] },
+  { "IPAddress": "{{ipv4address:IP address of the print server}}", "Hostnames": ["printserver"] },
   { "Action": "Remove", "Hostnames": ["oldserver", "oldserver.grouphc.net"] }
 ]
 ```

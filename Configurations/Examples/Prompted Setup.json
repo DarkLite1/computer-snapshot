@@ -23,7 +23,7 @@
     "NtpTimeServers": {
       "SyncTimeWithDomain": false,
       "TimeServerNames": [
-        "{{ipv4:Enter the IPv4 address of your NTP time server}}"
+        "{{ipv4address:Enter the IPv4 address of your NTP time server}}"
       ]
     }
   }

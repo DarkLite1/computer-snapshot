@@ -3,6 +3,6 @@
   "Answers": {
     "{{input:Enter the local account name to create or update}}": "kiosk",
     "{{password:Enter the password for this local account}}": null,
-    "{{ipv4:Enter the IPv4 address of your NTP time server}}": "192.0.2.10"
+    "{{ipv4address:Enter the IPv4 address of your NTP time server}}": "192.0.2.10"
   }
 }

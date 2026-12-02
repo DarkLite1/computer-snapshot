@@ -480,6 +480,36 @@ Describe 'Schema contract' {
         $problems[0] |
         Should -BeLike "*Install[[]0].TimeoutMinutes: $Expected"
     }
+    It 'matches enum values by case' {
+        $document = @{
+            SchemaVersion = 3
+            Items         = @{
+                Services = @(@{ Name = 'Spooler'; StartupType = 'disabled' })
+            }
+        }
+
+        @(Test-ConfigurationHC $document $TestDrive) -join ';' |
+        Should -Match 'Services\[0\]\.StartupType: invalid value'
+
+        $document.Items.Services[0].StartupType = 'Disabled'
+        @(Test-ConfigurationHC $document $TestDrive).Count | Should -Be 0
+    }
+    It 'does not let a trailing newline match a pattern ending in $' {
+        $installer = @{
+            ExecutablePath = 'C:\Windows\notepad.exe'
+            TimeoutMinutes = "{{number:Minutes}}`n"
+        }
+        $document = @{
+            SchemaVersion = 3
+            Items         = @{ Software = @{ Install = @($installer) } }
+        }
+        $installer.TimeoutMinutes = '{{number:Minutes}}'
+        @(Test-ConfigurationHC $document $TestDrive).Count | Should -Be 0
+
+        $installer.TimeoutMinutes = "{{number:Minutes}}`n"
+        @(Test-ConfigurationHC $document $TestDrive) -join ';' |
+        Should -Match 'TimeoutMinutes: expected a whole number'
+    }
     It ('accepts {{number:...}} in the whole-number settings and keeps ' +
         'null for SMB limits') {
         $document = @{

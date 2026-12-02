@@ -50,6 +50,9 @@ Describe 'Software installers to skip' {
             Should -Throw '*no Software.Install entry 1*'
         { Skip-SoftwareInstallHC -Items ([ordered]@{}) -Skip 0 } |
             Should -Throw '*no Software.Install entry 0*'
+        $items = [ordered]@{ Software = @{} }
+        { Skip-SoftwareInstallHC -Items $items -Skip 0 } |
+            Should -Throw '*no Software.Install entry 0*'
     }
 }
 

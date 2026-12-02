@@ -143,7 +143,12 @@ function Skip-SoftwareInstallHC {
     )
 
     $software = $Items['Software']
-    $install = @($software.Install)
+    $install = if ($null -eq $software -or $null -eq $software.Install) {
+        @()
+    }
+    else {
+        @($software.Install)
+    }
     $wrong = @(
         $Skip | Where-Object { $_ -lt 0 -or $_ -ge $install.Count }
     )

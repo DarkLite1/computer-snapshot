@@ -91,12 +91,16 @@ function ConvertTo-HostsLineHC {
 }
 
 function Get-HostsAddressKeyHC {
-    # IPv6 can be written in several ways ('::1', '0:0:0:0:0:0:0:1'): compare
-    # the normalised form
+    # Only IPv6 can be written in several ways ('::1', '0:0:0:0:0:0:0:1'):
+    # compare the normalised form. An IPv4 address stays as written, because a
+    # short form like '10.1' is not accepted elsewhere
     param([string]$Address)
 
     $parsed = $null
-    if ([Net.IPAddress]::TryParse($Address, [ref]$parsed)) {
+    if (
+        [Net.IPAddress]::TryParse($Address, [ref]$parsed) -and
+        $parsed.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6
+    ) {
         return $parsed.ToString()
     }
 

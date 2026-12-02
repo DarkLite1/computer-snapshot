@@ -314,6 +314,22 @@ Describe 'Hosts file entries' {
         @(Get-Content -LiteralPath $testHostsFile) | Select-Object -Skip 6 |
             Should -Be @('0:0:0:0:0:0:0:1 v6name', "::1`tnewname")
     }
+    It 'rewrites a short IPv4 address instead of seeing it as the canonical one' {
+        Add-Content -LiteralPath $testHostsFile -Value '10.1 web'
+        $data = @(
+            [pscustomobject]@{ IPAddress = '10.0.0.1'; Hostnames = @('web') }
+        )
+
+        $result = & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count |
+            Should -Be 0 -Because ($result.Errors -join '; ')
+        $result.Messages | Should -Not -Contain (
+            "Host name 'web' already points to 10.0.0.1"
+        )
+        @(Get-Content -LiteralPath $testHostsFile) | Select-Object -Skip 6 |
+            Should -Be @("10.0.0.1`tweb")
+    }
     It 'exports every active line, one entry per address' {
         Add-Content -LiteralPath $testHostsFile -Value '10.0.0.5 another'
 

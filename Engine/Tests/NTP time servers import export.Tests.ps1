@@ -274,6 +274,43 @@ Describe 'NTP command failures' {
             $Arguments -contains '/resync'
         }
     }
+    It 'reports an invalid time server name without touching the time service' {
+        foreach ($name in 'a b', 'pool"x', 'pool;x', 'pool,0x9,1', 'a%b') {
+            $data = [pscustomobject]@{
+                SyncTimeWithDomain = $false
+                TimeServerNames    = @('server1', $name)
+            }
+
+            $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+            $result.Errors | Should -Be @(
+                "Failed to configure the time service: '$name' is not a " +
+                'valid time server name; use a host name or IP address, ' +
+                "optionally followed by ',flags' such as ',0x9'"
+            )
+        }
+        Should -Invoke w32tm -Times 0 -Exactly
+        Should -Invoke Restart-Service -Times 0 -Exactly
+        Should -Invoke Start-Service -Times 0 -Exactly
+    }
+    It 'accepts host names, IP addresses and flags' {
+        $data = [pscustomobject]@{
+            SyncTimeWithDomain = $false
+            TimeServerNames    = @(
+                'time.windows.com,0x9', '10.0.0.1', 'fd00::1', 'ntp_1,8'
+            )
+        }
+
+        $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count |
+            Should -Be 0 -Because ($result.Errors -join '; ')
+        Should -Invoke w32tm -Times 1 -Exactly -ParameterFilter {
+            $Arguments -contains (
+                '/manualpeerlist:time.windows.com,0x9 10.0.0.1 fd00::1 ntp_1,8'
+            )
+        }
+    }
     It 'reports missing time servers without touching the time service' {
         $data = [pscustomobject]@{
             SyncTimeWithDomain = $false

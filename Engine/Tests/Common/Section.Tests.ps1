@@ -194,6 +194,23 @@ Describe 'Account names' {
             ConvertTo-PortableAccountNameHC -Name 'NoSuchAccount8f3a' |
                 Should -Be 'NoSuchAccount8f3a'
         }
+        It 'keeps the name of application pool, Entra ID and logon accounts' {
+            $accounts = @{
+                'IIS APPPOOL\Site'         = 'S-1-5-82-1-2-3-4-5'
+                'NT VIRTUAL MACHINE\VM'    = 'S-1-5-83-1-2-3'
+                'Window Manager\DWM-1'     = 'S-1-5-90-0-1'
+                'Font Driver Host\UMFD-0'  = 'S-1-5-96-0-0'
+                'AzureAD\BobSmith'         = 'S-1-12-1-1-2-3-4'
+                'NT AUTHORITY\LogonSessio' = 'S-1-5-5-0-123456'
+            }
+            foreach ($name in $accounts.Keys) {
+                $params = @{
+                    Name = $name
+                    Sid  = $accounts[$name]
+                }
+                ConvertTo-PortableAccountNameHC @params | Should -Be $name
+            }
+        }
         It ('finds the SID of an English name, with or without prefix, ' +
             'and of a SID') {
             Get-WellKnownAccountSidHC -Name 'BUILTIN\Administrators' |

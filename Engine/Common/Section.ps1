@@ -613,7 +613,9 @@ function ConvertTo-PortableAccountNameHC {
         every computer, in every Windows language.
     .DESCRIPTION
         - Local and domain accounts (S-1-5-21-...) have a SID that differs
-          per computer or domain, so they keep their name.
+          per computer or domain, so they keep their name. So do service
+          accounts, IIS application pools, virtual and Entra ID accounts
+          (S-1-5-80, 82, 83, 87, 90, 96 and S-1-12-1).
         - Built-in accounts such as Everyone (S-1-1-0) or Administrators
           (S-1-5-32-544) have the same SID everywhere, but a name in the
           Windows language: they get their English name, which a restore
@@ -640,7 +642,10 @@ function ConvertTo-PortableAccountNameHC {
         }
     }
 
-    if ($Sid -like 'S-1-5-21-*' -or $Sid -like 'S-1-5-80-*') {
+    # Per-computer SIDs: domain and local accounts, service accounts, IIS
+    # application pools, virtual accounts, Entra ID and logon sessions
+    $keepNamePattern = '^S-1-(5-(21|5|80|82|83|87|90|96)|12-1)-'
+    if ($Sid -match $keepNamePattern) {
         return $Name
     }
 

@@ -90,6 +90,36 @@ Describe 'Environment variables' {
         $result.Messages | Should -BeNullOrEmpty
         Should -Invoke Set-EnvironmentVariableHC -Times 0 -Exactly
     }
+    It 'does not rewrite a list that only differs by a trailing semicolon' {
+        Mock Get-EnvironmentVariablesHC {
+            [pscustomobject]@{
+                Name  = 'LISTED'
+                Value = 'C:\One;C:\Two;'
+                Kind  = 'String'
+            }
+        } -ParameterFilter { $Scope -eq 'Machine' }
+        $importParams.Data = @(
+            [pscustomobject]@{
+                Name   = 'LISTED'
+                Action = 'AddToList'
+                Values = @('c:\two')
+            }
+            [pscustomobject]@{
+                Name   = 'LISTED'
+                Action = 'RemoveFromList'
+                Values = @('C:\Other')
+            }
+        )
+
+        $result = & $scriptPath @importParams
+
+        $result.Errors | Should -BeNullOrEmpty
+        $result.Messages | Should -Be @(
+            "Machine variable 'LISTED' is already correct"
+            "Machine variable 'LISTED' is already correct"
+        )
+        Should -Invoke Set-EnvironmentVariableHC -Times 0 -Exactly
+    }
     It 'reports a list that removing would empty instead of saying it is correct' {
         $importParams.Data = @(
             [pscustomobject]@{

@@ -264,7 +264,14 @@ else {
                 )
                 continue
             }
-            if ([string]$new -ceq [string]$old) {
+            # A list is rebuilt without empty entries, such as a trailing ';'
+            $oldText = [string]$old
+            if ($entryAction -in 'AddToList', 'RemoveFromList') {
+                $oldText = @(
+                    $oldText -split ';' | Where-Object { $_ }
+                ) -join ';'
+            }
+            if ([string]$new -ceq $oldText) {
                 $messages.Add("$label is already correct")
                 continue
             }

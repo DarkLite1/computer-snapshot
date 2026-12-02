@@ -301,7 +301,15 @@ else {
         if ($Data.PSObject.Properties.Name -contains 'WinUserLanguageList') {
             try {
                 $current = @(Get-UserLanguageListHC)
-                $wanted = @($Data.WinUserLanguageList)
+                $wanted = @(
+                    $Data.WinUserLanguageList | Where-Object { $null -ne $_ }
+                )
+                if (-not $wanted.Count) {
+                    throw (
+                        'the list is empty, Windows needs at least one ' +
+                        'language'
+                    )
+                }
                 $same = $current.Count -eq $wanted.Count
                 for ($i = 0; $same -and $i -lt $wanted.Count; $i++) {
                     $same = (

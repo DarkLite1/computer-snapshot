@@ -158,6 +158,22 @@ Describe 'Regional settings import' {
             "'nl-BE (0813:0000080C); en-US (0409:00000409)'"
         )
     }
+    It 'reports a null or empty language list instead of applying it' -ForEach @(
+        @{ List = $null }
+        @{ List = @() }
+    ) {
+        $data | Add-Member -NotePropertyMembers @{ WinUserLanguageList = $List }
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors | Should -Contain (
+            'Failed to set the language list: the list is empty, Windows ' +
+            'needs at least one language'
+        )
+        Should -Invoke Set-UserLanguageListHC -Times 0 -Exactly
+    }
     It 'does not change a language list that already matches' {
         $data | Add-Member -NotePropertyMembers @{
             WinUserLanguageList = @([pscustomobject]@{ LanguageTag = 'en-US' })

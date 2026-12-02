@@ -95,7 +95,8 @@ function Get-PowerPlansHC {
 }
 
 function Get-PowerTimeoutHC {
-    # AC and DC in minutes: the last two values of the query, in seconds
+    # AC and DC in minutes: the last two values of the query, in seconds. A
+    # timeout under a minute rounds up, because 0 would mean never.
     param([Parameter(Mandatory)]$Timeout)
     $values = @(
         Invoke-PowerCfgHC -Arguments @(
@@ -107,8 +108,8 @@ function Get-PowerTimeoutHC {
         throw "powercfg did not return the $($Timeout.Text) timeout"
     }
     [ordered]@{
-        AC = [int][Math]::Floor($values[-2] / 60)
-        DC = [int][Math]::Floor($values[-1] / 60)
+        AC = [int][Math]::Ceiling($values[-2] / 60)
+        DC = [int][Math]::Ceiling($values[-1] / 60)
     }
 }
 

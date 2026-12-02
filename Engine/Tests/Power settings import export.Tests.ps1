@@ -54,6 +54,19 @@ Describe 'Power settings' {
         $result.Data.SleepTimeoutMinutes.AC | Should -Be 0
         $result.Data.HibernateEnabled | Should -BeTrue
     }
+    It 'rounds a timeout under a minute up, because 0 means never' {
+        Mock Invoke-PowerCfgHC {
+            '    Current AC Power Setting Index: 0x0000001e'
+            '    Current DC Power Setting Index: 0x0000005a'
+        } -ParameterFilter {
+            $Arguments[0] -eq '/query' -and $Arguments[3] -eq 'STANDBYIDLE'
+        }
+
+        $result = & $scriptPath -Action Export -RootFolder $TestDrive
+
+        $result.Data.SleepTimeoutMinutes.AC | Should -Be 1
+        $result.Data.SleepTimeoutMinutes.DC | Should -Be 2
+    }
     It 'keeps exporting the other settings when one timeout cannot be read' {
         Mock Invoke-PowerCfgHC { throw 'powercfg failed with exit code 1' } `
             -ParameterFilter {

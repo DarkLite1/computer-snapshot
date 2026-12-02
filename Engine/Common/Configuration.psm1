@@ -48,6 +48,57 @@ function Test-ObjectHC {
     )
 }
 
+function Test-SingleJsonValueHC {
+    # True when the text is one value, so that wrapping it cannot be escaped
+    param([string]$Text)
+
+    $text = $Text.Trim()
+
+    if (-not $text.Length) {
+        return $false
+    }
+
+    if ($text[0] -notin '{', '[', '"') {
+        return $text -notmatch '[,:{}\[\]"]'
+    }
+
+    $closers = New-Object 'System.Collections.Generic.Stack[char]'
+    $inString = $false
+
+    for ($index = 0; $index -lt $text.Length; $index++) {
+        $char = $text[$index]
+
+        if ($inString) {
+            if ($char -eq '\') {
+                $index++
+            }
+            elseif ($char -eq '"') {
+                $inString = $false
+            }
+        }
+        elseif ($char -eq '"') {
+            $inString = $true
+        }
+        elseif ($char -eq '{') {
+            $closers.Push('}')
+        }
+        elseif ($char -eq '[') {
+            $closers.Push(']')
+        }
+        elseif ($char -in '}', ']') {
+            if (-not $closers.Count -or $closers.Pop() -ne $char) {
+                return $false
+            }
+        }
+
+        if (-not $inString -and -not $closers.Count) {
+            return $index -eq $text.Length - 1
+        }
+    }
+
+    return $false
+}
+
 function Read-JsonValueHC {
     param([string]$Path)
 
@@ -58,6 +109,10 @@ function Read-JsonValueHC {
         ErrorAction = 'Stop'
     }
     $text = Get-Content @contentParams
+
+    if (-not (Test-SingleJsonValueHC $text)) {
+        throw 'expected exactly one JSON value'
+    }
 
     $jsonParams = @{
         InputObject = '{"Data":' + $text + '}'

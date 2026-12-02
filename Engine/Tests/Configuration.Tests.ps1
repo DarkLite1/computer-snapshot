@@ -734,6 +734,31 @@ Describe 'Version 2 configuration' {
         @(Test-ConfigurationHC $configuration $TestDrive) |
             Should -Match 'Items.UserAccounts.*shared.json'
     }
+    It 'rejects content around the one JSON value of a file' {
+        $texts = @(
+            '[1], "Extra": 5', '{"A":1}, "Data": {"B":2}', '{"A":1} {"B":2}',
+            '[1]}', '1, "Extra": 5', '"a", "b"', '[1}, "A": {"x": [2]'
+        )
+
+        foreach ($text in $texts) {
+            [IO.File]::WriteAllText(
+                (Join-Path $TestDrive 'shared.json'), $text
+            )
+            $configuration.Items.UserAccounts = 'shared.json'
+            @(Test-ConfigurationHC $configuration $TestDrive) |
+                Should -Match 'shared.json.*exactly one JSON value' `
+                    -Because $text
+        }
+    }
+    It 'accepts a JSON value with spaces, brackets and quotes in text' {
+        [IO.File]::WriteAllText(
+            (Join-Path $TestDrive 'shared.json'),
+            "`r`n" + '[ { "Name": "a\"]}, " } ]  ' + "`r`n"
+        )
+        $configuration.Items.UserAccounts = 'shared.json'
+        @(Test-ConfigurationHC $configuration $TestDrive) |
+            Should -Not -Match 'exactly one JSON value'
+    }
     It 'reports three independent problems together' {
         $configuration.SchemaVersion = 1
         $configuration.Items.Unknown = @{}

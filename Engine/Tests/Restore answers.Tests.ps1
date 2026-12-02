@@ -293,6 +293,50 @@ Describe 'Answer file reading and resolution' {
         $data.Software.Install[0].TimeoutMinutes | Should -BeOfType ([int])
         $data.Software.Install[0].TimeoutMinutes | Should -Be 30
     }
+    It 'accepts supplied answers that are numbers, not text' {
+        $data = @{
+            Prefix  = '{{prefix:Prefix}}'
+            Minutes = '{{number:Minutes}}'
+            Name    = 'Kiosk {{input:Site}}'
+        }
+        $params = @{
+            Items      = $data
+            Answers    = @{
+                '{{prefix:Prefix}}'   = 24
+                '{{number:Minutes}}'  = 15.0
+                '{{input:Site}}'      = 7
+            }
+            Unattended = $true
+            ReadValues = { throw 'Unexpected prompt' }
+        }
+
+        $null = Resolve-RestoreInputHC @params
+
+        $data.Prefix | Should -Be 24
+        $data.Minutes | Should -Be 15
+        $data.Name | Should -BeExactly 'Kiosk 7'
+    }
+    It 'fails an unattended restore before any item when a source is missing' {
+        $data = @{
+            CopyFilesFolders = @(
+                @{
+                    From             = 'missing-template.txt'
+                    To               = 'C:\Example\template.txt'
+                    FillPlaceholders = $true
+                }
+            )
+        }
+        $params = @{
+            Items      = $data
+            Unattended = $true
+            ReadValues = { throw 'Unexpected prompt' }
+        }
+
+        { Resolve-RestoreInputHC @params -RootFolder $TestDrive } |
+            Should -Throw '*Cannot discover file placeholders*'
+        { Resolve-RestoreInputHC @params } |
+            Should -Throw '*needs a RootFolder*'
+    }
     It 'rejects invalid document shapes, keys and malformed JSON' -ForEach @(
         @{ Json = '[]' }
         @{ Json = '{"Answers":[]}' }
@@ -335,6 +379,47 @@ Describe 'Answer file reading and resolution' {
         $result.Values.Count | Should -Be 2
         $data.NtpTimeServers.TimeServerNames[0] | Should -Be '192.0.2.10'
         (Get-Content -LiteralPath $source -Raw) | Should -BeExactly $before
+    }
+}
+
+Describe 'Placeholders inside text' {
+    It 'refuses a mistyped kind or case inside text, like a whole value' -ForEach @(
+        @{ Text = 'Kiosk {{Input:Site}}' }
+        @{ Text = 'Kiosk {{inptu:Site}} and {{input:Room}}' }
+        @{ Text = '{{Input:Site}}' }
+    ) {
+        { Get-RestoreInputFieldsHC -Data @{ Name = $Text } } |
+            Should -Throw '*use a complete*'
+    }
+    It 'leaves text that only looks similar alone' {
+        $fields = @(
+            Get-RestoreInputFieldsHC -Data @{
+                A = 'Use {{ input }} or {{1:2}} here'
+                B = 'Kiosk {{input:Site}}'
+            }
+        )
+
+        $fields.Count | Should -Be 1
+        $fields[0].Path | Should -Be 'Items.B'
+    }
+}
+
+Describe 'Secret redaction in text' {
+    It 'redacts a URL encoded secret written with lowercase hex digits' {
+        $protectParams = @{
+            Text         = 'path=a%2fb&x=1'
+            SecretValues = @('a/b')
+        }
+        Protect-RestoreInputTextHC @protectParams |
+            Should -Be 'path=[redacted]&x=1'
+    }
+    It 'redacts the JSON escaped form of a secret ending in a quote' {
+        $protectParams = @{
+            Text         = '{"password":"ab\""}'
+            SecretValues = @('ab"')
+        }
+        Protect-RestoreInputTextHC @protectParams |
+            Should -Be '{"password":"[redacted]"}'
     }
 }
 

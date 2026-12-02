@@ -53,6 +53,47 @@ Describe 'Answer grid password masking' {
         $result.Value | Should -Be 'Answer'
         $result.FormattingApplied | Should -BeFalse
     }
+    It 'disposes the fonts it created together with the grid' {
+        $fonts = @($grid.Tag.Fonts)
+
+        $fonts.Count | Should -Be 2
+        $grid.Dispose()
+
+        foreach ($font in $fonts) {
+            { $font.GetHeight() } | Should -Throw
+        }
+    }
+}
+
+Describe 'Answer file listing' {
+    It 'lists the readable answer files when a subfolder cannot be read' {
+        $root = Join-Path $TestDrive 'listing'
+        $locked = "$root\Answers\Locked"
+        $null = New-Item -Path "$root\Answers\Open", $locked -ItemType Directory
+        '{"Answers":{}}' | Set-Content -LiteralPath "$root\Answers\Open\A.json"
+        '{"Answers":{}}' | Set-Content -LiteralPath "$locked\B.json"
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $deny = New-Object Security.AccessControl.FileSystemAccessRule @(
+            $user, 'ListDirectory', 'Deny'
+        )
+        $acl = Get-Acl -LiteralPath $locked
+        $acl.AddAccessRule($deny)
+        Set-Acl -LiteralPath $locked -AclObject $acl
+
+        Mock Write-Warning
+        try {
+            $entries = @(
+                Get-RestoreAnswerFileEntriesHC -RootFolder $root -Questions @()
+            )
+        }
+        finally {
+            $acl.RemoveAccessRule($deny) | Out-Null
+            Set-Acl -LiteralPath $locked -AclObject $acl
+        }
+
+        $entries.Path | Should -Be @('Open\A.json')
+        Should -Invoke Write-Warning -Times 1 -Exactly
+    }
 }
 
 Describe 'Answer grid installers' {
@@ -738,6 +779,9 @@ Describe 'Export scheduled task folders' {
         @(Get-WizardTaskFolderHC -Text '\') | Should -Be @('\')
         { Get-WizardTaskFolderHC -Text '\HC\, Ven|dor' } |
             Should -Throw "*'\Ven|dor\'*not allowed*"
+        { Get-WizardTaskFolderHC -Text 'HC\..\Other' } |
+            Should -Throw "*'\HC\..\Other\'*not allowed*"
+        { Get-WizardTaskFolderHC -Text '.' } | Should -Throw "*not allowed*"
     }
     It 'asks for confirmation only for the root folder' {
         Mock Show-WizardQuestionHC { [Windows.Forms.DialogResult]::No }
@@ -950,6 +994,42 @@ Describe 'Elevated process launch' {
 
         $caught | Should -BeOfType ([System.ComponentModel.Win32Exception])
         $caught.NativeErrorCode | Should -Be 2
+    }
+    It 'quotes arguments so that Windows reads them back unchanged' {
+        if (-not ('CommandLineHC.Native' -as [type])) {
+            Add-Type -Namespace CommandLineHC -Name Native -MemberDefinition @'
+[DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr CommandLineToArgvW(
+    string commandLine, out int count);
+[DllImport("kernel32.dll")]
+public static extern IntPtr LocalFree(IntPtr memory);
+'@
+        }
+        $arguments = @(
+            'plain', 'with space', 'say "hi"', 'C:\Program Files\App\',
+            'C:\NoSpace\', 'back\\"quote', '', '\\server\share\', "tab`tx"
+        )
+
+        $line = 'program ' + (
+            ($arguments | ForEach-Object { ConvertTo-ProcessArgumentHC $_ }) -join ' '
+        )
+        $count = 0
+        $pointer = [CommandLineHC.Native]::CommandLineToArgvW($line, [ref]$count)
+        try {
+            $parsed = for ($index = 1; $index -lt $count; $index++) {
+                [Runtime.InteropServices.Marshal]::PtrToStringUni(
+                    [Runtime.InteropServices.Marshal]::ReadIntPtr(
+                        $pointer, $index * [IntPtr]::Size
+                    )
+                )
+            }
+        }
+        finally { $null = [CommandLineHC.Native]::LocalFree($pointer) }
+
+        $count | Should -Be ($arguments.Count + 1)
+        for ($index = 0; $index -lt $arguments.Count; $index++) {
+            $parsed[$index] | Should -BeExactly $arguments[$index]
+        }
     }
 }
 
@@ -1902,6 +1982,86 @@ Describe 'Restore wizard' {
         }
         @(Get-ChildItem -LiteralPath "$root\Answers" -Recurse -File).Name |
             Should -Not -Contain 'a:b.json'
+    }
+    It 'refuses answer file names that end in a folder or are devices' {
+        & $chooseConfiguration 'Prompted'
+        $next.PerformClick()
+
+        foreach ($name in @('Kiosk\', 'Kiosk/', 'CON', 'Kiosk\nul.json')) {
+            (& $find 'NewAnswerFile').Text = $name
+            (& $find 'CreateAnswerFile').PerformClick()
+        }
+
+        Should -Invoke Show-WizardErrorHC -Times 4 -Exactly -ParameterFilter {
+            $Caption -eq 'Answer file error' -and
+            $Text -like '*Enter a file name inside the Answers folder*'
+        }
+        "$root\Answers\Kiosk\.json" | Should -Not -Exist
+    }
+    It 'releases the handle of the process the restore started' {
+        $stream = New-Object IO.MemoryStream
+        $handle = $stream
+        Mock Start-ConfigurationJobHC { $handle }.GetNewClosure()
+        & $chooseConfiguration 'Plain'
+        $next.PerformClick()
+        $next.PerformClick()
+
+        Should -Invoke Start-ConfigurationJobHC @once
+        $stream.CanRead | Should -BeFalse
+    }
+    It 'keeps the state when the chosen answer file cannot be read' {
+        & $chooseConfiguration 'Prompted'
+        $next.PerformClick()
+        $item = (& $find 'AnswerFiles').Items |
+            Where-Object Text -eq 'Kiosk\Gent\Kiosk.json'
+        $item.Selected = $true
+        '{"Answers":' | Set-Content -LiteralPath "$root\Answers\Kiosk\Gent\Kiosk.json"
+
+        $next.PerformClick()
+
+        Should -Invoke Show-WizardErrorHC @once
+        $wizard.Tag.AnswerFile | Should -BeNullOrEmpty
+        $wizard.Tag.FileAnswers | Should -BeNullOrEmpty
+        $wizard.Tag.Step | Should -Be 'AnswerFile'
+    }
+    It 'keeps the questions grid when a new one cannot be built' {
+        & $chooseConfiguration 'Prompted'
+        $next.PerformClick()
+        $next.PerformClick()
+        $oldGrid = $wizard.Tag.AnswerGrid
+        Mock New-RestoreAnswerGridHC { throw 'Grid failed' }
+
+        {
+            Set-RestoreWizardQuestionsHC -Wizard $wizard -Questions (
+                $wizard.Tag.Questions
+            )
+        } | Should -Throw '*Grid failed*'
+
+        $oldGrid.IsDisposed | Should -BeFalse
+        $wizard.Tag.AnswerGrid | Should -Be $oldGrid
+        (& $find 'AnswerGridHost').Controls.Contains($oldGrid) |
+            Should -BeTrue
+    }
+    It 'shows the guidance labels without mnemonics' {
+        & $chooseConfiguration 'Prompted'
+        $next.PerformClick()
+
+        (& $find 'AnswerFileStatus').UseMnemonic | Should -BeFalse
+        (& $find 'AnswerGridSummary').UseMnemonic | Should -BeFalse
+    }
+    It 'leaves no new folder behind when the answer file cannot be created' {
+        Mock New-RestoreAnswerFileHC { throw 'Template failed' }
+        & $chooseConfiguration 'Prompted'
+        $next.PerformClick()
+
+        (& $find 'NewAnswerFile').Text = 'Fresh\Sub\Kiosk'
+        (& $find 'CreateAnswerFile').PerformClick()
+
+        Should -Invoke Show-WizardErrorHC @once -ParameterFilter {
+            $Text -like '*Template failed*'
+        }
+        "$root\Answers\Fresh" | Should -Not -Exist
+        "$root\Answers\Kiosk" | Should -Exist
     }
     It 'reports configuration problems on Next and stays on the sections' {
         Write-TestJsonHC "$root\Configurations\Broken.json" @{

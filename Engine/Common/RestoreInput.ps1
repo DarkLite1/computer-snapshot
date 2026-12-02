@@ -53,8 +53,11 @@ function Get-RestoreInputFieldsHC {
             $Data,
             '\{\{(?:input|password|ipv4|prefix|number):'
         )
+        # A mistyped kind or case, such as {{Input:Site}}, would otherwise
+        # be left in the text unnoticed
+        $shaped = [regex]::Matches($Data, '\{\{[A-Za-z]\w*:')
 
-        if (-not $started.Count) {
+        if (-not $shaped.Count) {
             if ($Data.StartsWith('{{')) {
                 throw $incomplete
             }
@@ -62,7 +65,10 @@ function Get-RestoreInputFieldsHC {
             return
         }
 
-        if ($started.Count -ne $complete.Count) {
+        if (
+            $started.Count -ne $shaped.Count -or
+            $started.Count -ne $complete.Count
+        ) {
             throw $incomplete
         }
 
@@ -1621,8 +1627,26 @@ function Resolve-RestoreInputHC {
     $fields = @(Get-RestoreInputFieldsHC -Data $Items)
 
     if ($RootFolder) {
-        $fields += @(
-            Get-FileInputFieldsHC -Items $Items -RootFolder $RootFolder
+        $fileParams = @{
+            Items      = $Items
+            RootFolder = $RootFolder
+        }
+        # Nobody can fix a missing source once an unattended restore started
+        if ($Unattended) {
+            $fileParams['RequireSources'] = $true
+        }
+        $fields += @(Get-FileInputFieldsHC @fileParams)
+    }
+    elseif (
+        $Unattended -and
+        @(
+            $Items.CopyFilesFolders |
+            Where-Object { $null -ne $_ -and $_.FillPlaceholders -eq $true }
+        ).Count
+    ) {
+        throw (
+            'Unattended restore needs a RootFolder to find the ' +
+            'placeholders in the files to fill in. No items executed.'
         )
     }
 
@@ -1691,6 +1715,16 @@ function Resolve-RestoreInputHC {
         }
         else {
             $readAnswers[$field.Placeholder]
+        }
+
+        # A number supplied as a number, such as 24 for a prefix
+        if (
+            $value -is [int] -or $value -is [long] -or
+            $value -is [double] -or $value -is [decimal]
+        ) {
+            $value = $value.ToString(
+                [Globalization.CultureInfo]::InvariantCulture
+            )
         }
 
         if ($null -eq $value) {
@@ -1793,8 +1827,16 @@ function Protect-RestoreInputTextHC {
         $secret
         [System.Security.SecurityElement]::Escape($secret)
         [System.Net.WebUtility]::HtmlEncode($secret)
-        [System.Uri]::EscapeDataString($secret)
-        (ConvertTo-Json -InputObject $secret -Compress).Trim('"')
+        $urlEncoded = [System.Uri]::EscapeDataString($secret)
+        $urlEncoded
+        # Some programs write the hex digits in lowercase
+        [regex]::Replace(
+            $urlEncoded,
+            '%[0-9A-F]{2}',
+            { param($escape) $escape.Value.ToLowerInvariant() }
+        )
+        $json = ConvertTo-Json -InputObject $secret -Compress
+        $json.Substring(1, $json.Length - 2)
         $secret.Replace("'", "''")
     }
 

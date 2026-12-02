@@ -87,6 +87,43 @@ function Show-WizardConsoleHC {
     Write-Host @footerParams
 }
 
+function ConvertTo-ProcessArgumentHC {
+    # One argument of a Windows command line, quoted so that the program
+    # reads back exactly Text (the rules of CommandLineToArgvW)
+    param([AllowEmptyString()][string]$Text)
+
+    if ($Text.Length -and $Text -notmatch '[\s"]') {
+        return $Text
+    }
+
+    $quoted = New-Object Text.StringBuilder
+    $null = $quoted.Append('"')
+    $backslashes = 0
+
+    foreach ($character in $Text.ToCharArray()) {
+        if ($character -eq '\') {
+            $backslashes++
+            continue
+        }
+
+        if ($character -eq '"') {
+            # Backslashes before a quote are doubled, the quote is escaped
+            $null = $quoted.Append('\', $backslashes * 2 + 1)
+        }
+        else {
+            $null = $quoted.Append('\', $backslashes)
+        }
+        $null = $quoted.Append($character)
+        $backslashes = 0
+    }
+
+    # Backslashes before the closing quote are doubled
+    $null = $quoted.Append('\', $backslashes * 2)
+    $null = $quoted.Append('"')
+
+    return $quoted.ToString()
+}
+
 function Start-ElevatedProcessHC {
     # Start-Process hides the Win32Exception, whose NativeErrorCode tells a
     # cancelled UAC prompt (1223) from a real failure
@@ -99,9 +136,7 @@ function Start-ElevatedProcessHC {
     $startInfo = New-Object Diagnostics.ProcessStartInfo
     $startInfo.FileName = $FilePath
     $startInfo.Arguments = (
-        $ArgumentList | ForEach-Object {
-            if ($_ -match '\s') { '"' + $_ + '"' } else { $_ }
-        }
+        $ArgumentList | ForEach-Object { ConvertTo-ProcessArgumentHC $_ }
     ) -join ' '
     $startInfo.Verb = 'RunAs'
     $startInfo.UseShellExecute = $true
@@ -259,7 +294,10 @@ function Get-WizardTaskFolderHC {
     )
     foreach ($folder in $folders) {
         foreach ($name in @($folder.Split('\') | Where-Object { $_ })) {
-            if ($name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) {
+            if (
+                $name -in '.', '..' -or
+                $name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0
+            ) {
                 throw (
                     "Task folder '$folder' contains characters that are " +
                     'not allowed in a folder name.'
@@ -871,15 +909,22 @@ function Get-RestoreAnswerFileEntriesHC {
         return
     }
 
+    # One unreadable subfolder must not hide the answer files next to it
     $listParams = @{
-        LiteralPath = $folder
-        Filter      = '*.json'
-        File        = $true
-        Recurse     = $true
-        ErrorAction = 'Stop'
+        LiteralPath   = $folder
+        Filter        = '*.json'
+        File          = $true
+        Recurse       = $true
+        ErrorAction   = 'SilentlyContinue'
+        ErrorVariable = 'listErrors'
+    }
+    $files = @(Get-ChildItem @listParams)
+
+    foreach ($listError in @($listErrors)) {
+        Write-Warning "Answer files skipped: $($listError.Exception.Message)"
     }
 
-    foreach ($file in Get-ChildItem @listParams) {
+    foreach ($file in $files) {
         $answered = 0
         $problem = $null
 
@@ -1419,13 +1464,18 @@ function New-RestoreWizardAnswerFileHC {
     )
 
     $invalidChars = [IO.Path]::GetInvalidFileNameChars()
+    $segments = @($name -split '[\\/]')
+    $deviceName = '^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$'
     if (
         [string]::IsNullOrWhiteSpace($name) -or
         [IO.Path]::IsPathRooted($name) -or
-        @($name -split '[\\/]' | Where-Object {
-                $_.IndexOfAny($invalidChars) -ge 0
-            }).Count -or
-        @($name -split '[\\/]') -contains '..'
+        -not $segments[-1].Trim() -or
+        @($segments | Where-Object {
+                $_.IndexOfAny($invalidChars) -ge 0 -or
+                $_ -in '.', '..' -or
+                # Windows treats CON.json like the device CON
+                ($_.Split('.')[0].TrimEnd() -match $deviceName)
+            }).Count
     ) {
         throw (
             'Enter a file name inside the Answers folder, such as ' +
@@ -1442,7 +1492,17 @@ function New-RestoreWizardAnswerFileHC {
         throw "Answer file 'Answers\$name' already exists."
     }
 
-    $null = New-Item -Path (Split-Path $path -Parent) -ItemType Directory -Force
+    # Only the folders created here are removed again when the file fails
+    $parent = Split-Path $path -Parent
+    $newFolder = $null
+    for (
+        $missing = $parent
+        -not [IO.Directory]::Exists($missing)
+        $missing = [IO.Path]::GetDirectoryName($missing)
+    ) {
+        $newFolder = $missing
+    }
+    $null = New-Item -Path $parent -ItemType Directory -Force
 
     $templateParams = @{
         ConfigurationFile = $state.ConfigurationFile
@@ -1450,7 +1510,16 @@ function New-RestoreWizardAnswerFileHC {
         RootFolder        = $state.RootFolder
         Items             = $state.Items
     }
-    $null = New-RestoreAnswerFileHC @templateParams
+    try { $null = New-RestoreAnswerFileHC @templateParams }
+    catch {
+        if (
+            $newFolder -and
+            -not (Get-ChildItem -LiteralPath $newFolder -Recurse -File -Force)
+        ) {
+            Remove-Item -LiteralPath $newFolder -Recurse -Force
+        }
+        throw
+    }
 
     (Find-RestoreWizardControlHC $Wizard 'AnswerFileStatus').Text = (
         "Created Answers\$name. Fill in its null values in a text editor, " +
@@ -1765,13 +1834,19 @@ function New-RestoreAnswerGridHC {
         $gridColumn.SortMode = 'NotSortable'
         $null = $grid.Columns.Add($gridColumn)
     }
-    $grid.Columns['Check'].DefaultCellStyle.Font = New-Object Drawing.Font (
-        $Font.FontFamily, 9
-    )
+    $checkFont = New-Object Drawing.Font $Font.FontFamily, 9
+    $grid.Columns['Check'].DefaultCellStyle.Font = $checkFont
     $grid.Columns['Check'].DefaultCellStyle.WrapMode = 'True'
     $grid.AutoSizeRowsMode = 'AllCells'
 
     $headerFont = New-Object Drawing.Font $Font, ([Drawing.FontStyle]::Bold)
+    # The grid owns these fonts
+    $grid.Tag.Fonts = @($checkFont, $headerFont)
+    $grid.Add_Disposed({
+        foreach ($font in $this.Tag.Fonts) {
+            $font.Dispose()
+        }
+    })
     $section = $null
     $labels = Get-SnapshotSectionLabelsHC
     $softwareSection = $labels['Software'][0]
@@ -1972,62 +2047,76 @@ function Set-RestoreWizardQuestionsHC {
 
     $state = $Wizard.Tag
     $gridHost = Find-RestoreWizardControlHC $Wizard 'AnswerGridHost'
+    $oldGrid = $state.AnswerGrid
     $earlier = $null
+    $newGrid = $null
 
-    # Keep what was typed or changed, and the unchecked installers; the
-    # rest comes from the answer file
-    if ($null -ne $state.AnswerGrid) {
-        $state.SoftwareSkip = Get-RestoreAnswerGridSkipHC -Grid (
-            $state.AnswerGrid
-        )
-        $earlier = Get-RestoreAnswerGridChangesHC -Grid $state.AnswerGrid
-        Clear-RestoreAnswerGridHC -Grid $state.AnswerGrid
-        $gridHost.Controls.Remove($state.AnswerGrid)
-        $state.AnswerGrid.Dispose()
-    }
+    # The new grid is built before the old one goes, so a failure leaves
+    # the questions step as it was
+    try {
+        # Keep what was typed or changed, and the unchecked installers; the
+        # rest comes from the answer file
+        if ($null -ne $oldGrid) {
+            $state.SoftwareSkip = Get-RestoreAnswerGridSkipHC -Grid $oldGrid
+            $earlier = Get-RestoreAnswerGridChangesHC -Grid $oldGrid
+        }
 
-    if ($FromAnswerFile -and $null -ne $earlier -and $state.FileAnswers) {
-        foreach ($placeholder in @($earlier.Keys)) {
-            if ($state.FileAnswers[$placeholder]) {
-                $earlier.Remove($placeholder)
+        if ($FromAnswerFile -and $null -ne $earlier -and $state.FileAnswers) {
+            foreach ($placeholder in @($earlier.Keys)) {
+                if ($state.FileAnswers[$placeholder]) {
+                    $earlier.Remove($placeholder)
+                }
             }
         }
-    }
 
-    $gridParams = @{
-        Questions  = $Questions
-        Values     = $earlier
-        FileValues = $state.FileAnswers
-        Software   = $state.Software
-        Skip       = $state.SoftwareSkip
-        Font       = $Wizard.Font
-    }
-    $state.AnswerGrid = New-RestoreAnswerGridHC @gridParams
-    $state.AnswerGrid.Tag.Summary = Find-RestoreWizardControlHC $Wizard (
-        'AnswerGridSummary'
-    )
-    $gridHost.Controls.Add($state.AnswerGrid)
-    Update-RestoreAnswerGridHC -Grid $state.AnswerGrid
-
-    $guidance = @(
-        if ($Questions.Count) {
-            'Answer the questions of the checked sections. Click an answer ' +
-            'to type it or choose it from the list. Answers from the ' +
-            'answer file can be changed for this restore only; the file ' +
-            'stays unchanged. Reload answer file reads the file again and ' +
-            'puts its answers back.'
+        $gridParams = @{
+            Questions  = $Questions
+            Values     = $earlier
+            FileValues = $state.FileAnswers
+            Software   = $state.Software
+            Skip       = $state.SoftwareSkip
+            Font       = $Wizard.Font
         }
-        if (@($state.Software).Count) {
-            'Under Software, uncheck an installer to leave it out of this ' +
-            'restore; its questions are then not asked.'
-        }
-        'Click Back to change the sections; your changes are kept.'
-    )
-    (Find-RestoreWizardControlHC $Wizard 'QuestionsGuidance').Text =
-        $guidance -join ' '
+        $newGrid = New-RestoreAnswerGridHC @gridParams
+        $newGrid.Tag.Summary = Find-RestoreWizardControlHC $Wizard (
+            'AnswerGridSummary'
+        )
 
-    if ($null -ne $earlier) {
-        $earlier.Clear()
+        if ($null -ne $oldGrid) {
+            Clear-RestoreAnswerGridHC -Grid $oldGrid
+            $gridHost.Controls.Remove($oldGrid)
+            $oldGrid.Dispose()
+        }
+        $state.AnswerGrid = $newGrid
+        $newGrid = $null
+        $gridHost.Controls.Add($state.AnswerGrid)
+        Update-RestoreAnswerGridHC -Grid $state.AnswerGrid
+
+        $guidance = @(
+            if ($Questions.Count) {
+                'Answer the questions of the checked sections. Click an ' +
+                'answer to type it or choose it from the list. Answers ' +
+                'from the answer file can be changed for this restore ' +
+                'only; the file stays unchanged. Reload answer file reads ' +
+                'the file again and puts its answers back.'
+            }
+            if (@($state.Software).Count) {
+                'Under Software, uncheck an installer to leave it out of ' +
+                'this restore; its questions are then not asked.'
+            }
+            'Click Back to change the sections; your changes are kept.'
+        )
+        (Find-RestoreWizardControlHC $Wizard 'QuestionsGuidance').Text =
+            $guidance -join ' '
+    }
+    finally {
+        if ($null -ne $newGrid) {
+            $newGrid.Dispose()
+        }
+        # Typed answers may hold passwords
+        if ($null -ne $earlier) {
+            $earlier.Clear()
+        }
     }
 }
 
@@ -2261,8 +2350,9 @@ function Start-RestoreWizardJobHC {
         Items             = $state.Items
     }
 
+    $process = $null
     try {
-        $null = Start-ConfigurationJobHC @jobParams @restoreOptions
+        $process = Start-ConfigurationJobHC @jobParams @restoreOptions
     }
     catch {
         if ($null -ne $server) {
@@ -2270,6 +2360,11 @@ function Start-RestoreWizardJobHC {
             $null = $state.AnswerServers.Remove($server)
         }
         throw
+    }
+
+    # The wizard does not wait for the restore; release the handle only
+    if ($process -is [IDisposable]) {
+        $process.Dispose()
     }
 
     if ($null -ne $state.Answers) {
@@ -2376,10 +2471,15 @@ function Invoke-RestoreWizardNextHC {
                 return
             }
 
-            $state.AnswerFile = $selected.Tag.FullName
-            $state.FileAnswers = if ($state.AnswerFile) {
-                Read-RestoreAnswerFileHC -Path $state.AnswerFile
+            # Read first: a file that cannot be read changes nothing
+            $answerFile = $selected.Tag.FullName
+            $fileAnswers = if ($answerFile) {
+                Read-RestoreAnswerFileHC -Path $answerFile
             }
+            $previousAnswerFile = $state.AnswerFile
+            $previousFileAnswers = $state.FileAnswers
+            $state.AnswerFile = $answerFile
+            $state.FileAnswers = $fileAnswers
 
             # Every question, also those the file answers, so a single
             # answer can be changed for this restore
@@ -2388,7 +2488,12 @@ function Invoke-RestoreWizardNextHC {
                     Wizard    = $Wizard
                     Questions = $state.Questions
                 }
-                Set-RestoreWizardQuestionsHC @questionParams
+                try { Set-RestoreWizardQuestionsHC @questionParams }
+                catch {
+                    $state.AnswerFile = $previousAnswerFile
+                    $state.FileAnswers = $previousFileAnswers
+                    throw
+                }
                 Show-RestoreWizardStepHC -Wizard $Wizard -Step 'Questions'
                 return
             }
@@ -2538,6 +2643,8 @@ function New-RestoreWizardHC {
         $label.Text = $Text
         $label.Font = $smallFont
         $label.AutoSize = $true
+        # Texts such as a file name with '&' are shown as written
+        $label.UseMnemonic = $false
         $label.Dock = 'Fill'
         $label.Margin = New-Object Windows.Forms.Padding 0, 0, 0, 12
 

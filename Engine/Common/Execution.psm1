@@ -659,7 +659,10 @@ function Invoke-ComputerSnapshotHC {
         elseif (-not $Script.Contains($name)) {
             $problems += "No script configured for item '$name'"
         }
-        elseif (-not (Test-Path -LiteralPath $Script[$name] -PathType Leaf)) {
+        elseif (
+            [string]::IsNullOrWhiteSpace($Script[$name]) -or
+            -not (Test-Path -LiteralPath $Script[$name] -PathType Leaf)
+        ) {
             $problems += "Script for '$name' not found: '$($Script[$name])'"
         }
     }

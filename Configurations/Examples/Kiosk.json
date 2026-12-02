@@ -1,7 +1,7 @@
 {
   "$schema": "../../Engine/Schemas/config.schema.json",
   "SchemaVersion": 3,
-  "Description": "Kiosk PC example: Belgian regional settings with a Belgian keyboard, password rules, the 'kiosk' account that signs in automatically, a never-sleeping power plan, and Windows without suggestions. Asks for the kiosk password and the computer name. Changes this PC; restart afterwards.",
+  "Description": "Kiosk PC example: Belgian regional settings with a Belgian keyboard, password rules, the 'kiosk' account that signs in automatically, a never-sleeping power plan, Windows without suggestions, and a few services. Asks for the kiosk password. Changes this PC; restart afterwards.",
   "Settings": {
     "RebootComputer": false,
     "RestartDelaySeconds": 60,

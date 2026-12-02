@@ -1775,7 +1775,13 @@ function New-RestoreAnswerGridHC {
     $section = $null
     $labels = Get-SnapshotSectionLabelsHC
     $softwareSection = $labels['Software'][0]
-    $afterSoftware = $labels['StartCustomScriptsAfter'][0]
+    # The installers come after the questions of Software and before those of
+    # any section that runs later
+    $keys = @((Get-SnapshotScriptsHC).Keys)
+    $laterSections = @(
+        $keys[($keys.IndexOf('Software') + 1)..($keys.Count - 1)] |
+        ForEach-Object { $labels[$_][0] }
+    )
     $softwareAdded = -not @($Software).Count
 
     # Dot-sourced, so $section follows the rows that are added
@@ -1816,7 +1822,7 @@ function New-RestoreAnswerGridHC {
     }
 
     foreach ($question in $Questions) {
-        if (-not $softwareAdded -and $question.Section -eq $afterSoftware) {
+        if (-not $softwareAdded -and $question.Section -in $laterSections) {
             . $addSoftware
         }
         if ($question.Section -ne $section) {

@@ -55,6 +55,46 @@ Describe 'Answer grid password masking' {
     }
 }
 
+Describe 'Answer grid installers' {
+    BeforeAll {
+        Add-Type -AssemblyName System.Windows.Forms
+        Add-Type -AssemblyName System.Drawing
+    }
+    It 'lists the installers under Software, before the questions of later sections' {
+        $labels = Get-SnapshotSectionLabelsHC
+        $newQuestion = {
+            param($Key, $Name)
+            [pscustomobject]@{
+                Section       = $labels[$Key][0]
+                Description   = $Name
+                Placeholder   = "{{input:$Name}}"
+                Kind          = 'input'
+                Path          = "Items.$Key[0].$Name"
+                OtherSections = @()
+                Rule          = [pscustomobject]@{ Values = @() }
+            }
+        }
+        $questions = @(
+            (& $newQuestion 'Software' 'SoftwareQuestion')
+            (& $newQuestion 'Services' 'ServicesQuestion')
+        )
+        $software = @([pscustomobject]@{
+                Index = 0; Label = 'App'; Path = 'C:\App.exe'; Comment = $null
+            })
+
+        $grid = New-RestoreAnswerGridHC -Questions $questions -Software $software
+        try {
+            $rows = @($grid.Rows | ForEach-Object { $_.Cells[0].Value })
+        }
+        finally { $grid.Dispose() }
+
+        $rows | Should -Be @(
+            $labels['Software'][0], 'SoftwareQuestion', 'Install App',
+            $labels['Services'][0], 'ServicesQuestion'
+        )
+    }
+}
+
 Describe 'Restore input form' {
     BeforeAll {
         Add-Type -AssemblyName System.Windows.Forms

@@ -1699,6 +1699,16 @@ function Resolve-RestoreInputHC {
             $readAnswers[$field.Placeholder]
         }
 
+        # A number supplied as a number, such as 24 for a prefix
+        if (
+            $value -is [int] -or $value -is [long] -or
+            $value -is [double] -or $value -is [decimal]
+        ) {
+            $value = $value.ToString(
+                [Globalization.CultureInfo]::InvariantCulture
+            )
+        }
+
         if ($null -eq $value) {
             throw [OperationCanceledException]::new(
                 'Restore cancelled. No items executed.'

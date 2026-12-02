@@ -293,6 +293,29 @@ Describe 'Answer file reading and resolution' {
         $data.Software.Install[0].TimeoutMinutes | Should -BeOfType ([int])
         $data.Software.Install[0].TimeoutMinutes | Should -Be 30
     }
+    It 'accepts supplied answers that are numbers, not text' {
+        $data = @{
+            Prefix  = '{{prefix:Prefix}}'
+            Minutes = '{{number:Minutes}}'
+            Name    = 'Kiosk {{input:Site}}'
+        }
+        $params = @{
+            Items      = $data
+            Answers    = @{
+                '{{prefix:Prefix}}'   = 24
+                '{{number:Minutes}}'  = 15.0
+                '{{input:Site}}'      = 7
+            }
+            Unattended = $true
+            ReadValues = { throw 'Unexpected prompt' }
+        }
+
+        $null = Resolve-RestoreInputHC @params
+
+        $data.Prefix | Should -Be 24
+        $data.Minutes | Should -Be 15
+        $data.Name | Should -BeExactly 'Kiosk 7'
+    }
     It 'rejects invalid document shapes, keys and malformed JSON' -ForEach @(
         @{ Json = '[]' }
         @{ Json = '{"Answers":[]}' }

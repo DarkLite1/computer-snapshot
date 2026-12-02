@@ -245,6 +245,20 @@ function Copy-LegacyAssetHC {
         )
     }
 
+    # Remember the folders that do not exist yet, to remove them on a failure
+    $missing = $DestinationFolder
+    while (
+        $missing -and
+        -not [string]::Equals(
+            $missing.TrimEnd('\', '/'), $RootFolder.TrimEnd('\', '/'),
+            [StringComparison]::OrdinalIgnoreCase
+        ) -and
+        -not (Test-Path -LiteralPath $missing)
+    ) {
+        $createdFolders.Add($missing)
+        $missing = Split-Path $missing -Parent
+    }
+
     $null = New-Item -Path $DestinationFolder -ItemType Directory -Force
 
     Write-Verbose "Copy asset '$Source' to '$destination'"
@@ -282,9 +296,29 @@ function Remove-CopiedAssetHC {
             )
         }
     }
+
+    # A folder is longer than its parent, so the deepest ones come first
+    $folders = $createdFolders | Sort-Object Length -Descending
+    foreach ($folder in $folders) {
+        try {
+            if (
+                (Test-Path -LiteralPath $folder) -and
+                -not (Get-ChildItem -LiteralPath $folder -Force)
+            ) {
+                Remove-Item -LiteralPath $folder -ErrorAction Stop
+            }
+        }
+        catch {
+            Write-Warning (
+                "Created folder '$folder' could not be removed: " +
+                $_.Exception.Message
+            )
+        }
+    }
 }
 
 $copiedAssets = New-Object 'System.Collections.Generic.List[string]'
+$createdFolders = New-Object 'System.Collections.Generic.List[string]'
 
 # A failed conversion changes nothing: remove what was copied, then fail
 trap {

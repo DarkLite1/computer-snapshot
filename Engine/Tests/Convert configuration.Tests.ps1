@@ -280,8 +280,36 @@ Describe 'One-time configuration conversion' {
         } | Should -Throw '*Legacy asset*not found*'
 
         "$rootC\Files\Copy fail\a.txt" | Should -Not -Exist
+        "$rootC\Files\Copy fail" | Should -Not -Exist
+        "$rootC\Files" | Should -Not -Exist
         $oldPath | Should -Exist
         "$legacyRoot\CopyFilesFolders\a.txt" | Should -Exist
+    }
+    It 'keeps a folder that existed before a conversion that fails' {
+        $legacyRoot = Join-Path $TestDrive 'LegacyKeepFolder'
+        $rootE = Join-Path $TestDrive 'RootE'
+        $null = New-Item -ItemType Directory -Force -Path (
+            "$legacyRoot\CopyFilesFolders", "$rootE\Configurations",
+            "$rootE\Files\Keep folder"
+        )
+        'content' | Set-Content "$legacyRoot\CopyFilesFolders\a.txt"
+        ('[{"From":"a.txt","To":"C:\\x"},' +
+            '{"From":"missing.txt","To":"C:\\y"}]') |
+            Set-Content "$legacyRoot\CopyFilesFolders\CopyFilesFolders.json"
+        $oldPath = Join-Path $rootE 'Configurations\Keep folder.json'
+        @{
+            StartScript = @{
+                SnapshotFolder = $legacyRoot
+                Snapshot       = @{ CopyFilesFolders = $true }
+            }
+        } | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $oldPath
+
+        {
+            & $testScript -OldConfigurationFile $oldPath -RootFolder $rootE
+        } | Should -Throw '*Legacy asset*not found*'
+
+        "$rootE\Files\Keep folder\a.txt" | Should -Not -Exist
+        "$rootE\Files\Keep folder" | Should -Exist
     }
     It 'keeps same-named before and after scripts apart' {
         $legacyRoot = Join-Path $TestDrive 'LegacyScripts'

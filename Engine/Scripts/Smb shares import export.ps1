@@ -437,6 +437,16 @@ else {
                     )
                 }
                 $acl = Get-Acl -LiteralPath $share.Path
+                if (
+                    $aclImport.AreAccessRulesProtected -and
+                    -not @($rules).Count
+                ) {
+                    throw (
+                        'the current NTFS permissions were kept, because ' +
+                        'protected permissions without any entry would ' +
+                        'leave nobody with access'
+                    )
+                }
                 $explicitRules = @(
                     $acl.Access | Where-Object { -not $_.IsInherited }
                 )

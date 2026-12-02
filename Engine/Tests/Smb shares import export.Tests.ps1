@@ -374,6 +374,28 @@ Describe 'Smb shares import' {
         $result[0].Errors.Count | Should -Be 0
         Should -Invoke Set-SmbShare -Times 1 -Exactly
     }
+    It 'does not lock everyone out with protected NTFS permissions without entries' {
+        $before = (Get-Acl -LiteralPath $folder).Sddl
+        $data = @(
+            [pscustomobject]@{
+                Name = 'Data'
+                Path = $folder
+                NTFS = [pscustomobject]@{
+                    AreAccessRulesProtected = $true
+                    Access                  = @()
+                }
+            }
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count | Should -Be 1
+        $result[0].Errors[0] |
+            Should -BeLike '*leave nobody with access*'
+        (Get-Acl -LiteralPath $folder).Sddl | Should -BeExactly $before
+    }
     It 'does not export administrative shares' {
         Mock Get-SmbShare {
             [pscustomobject]@{

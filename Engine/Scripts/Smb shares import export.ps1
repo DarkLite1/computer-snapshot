@@ -219,9 +219,19 @@ else {
                 Write-Verbose "Create folder '$($share.Path)'"
                 $null = New-Item -Path $share.Path -ItemType Directory
             }
-            $isNewShare = -not (
-                Get-SmbShare -Name $share.Name -ErrorAction Ignore
-            )
+            $existingShare = Get-SmbShare -Name $share.Name -ErrorAction Ignore
+            $isNewShare = -not $existingShare
+            if (
+                -not $isNewShare -and $existingShare.Path -and
+                $existingShare.Path.TrimEnd('\') -ne $share.Path.TrimEnd('\')
+            ) {
+                # Set-SmbShare cannot change the folder of a share
+                throw (
+                    "the share exists on '$($existingShare.Path)', not on " +
+                    "'$($share.Path)', and the folder of a share cannot be " +
+                    'changed; remove the share first'
+                )
+            }
             if ($isNewShare) {
                 Write-Verbose "Share '$($share.Name)': create"
                 $null = New-SmbShare -Path $share.Path -Name $share.Name

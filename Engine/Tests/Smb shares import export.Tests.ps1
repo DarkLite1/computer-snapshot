@@ -345,6 +345,35 @@ Describe 'Smb shares import' {
             Should -BeLike '*the current NTFS permissions were kept*'
         (Get-Acl -LiteralPath $folder).Sddl | Should -BeExactly $before
     }
+    It 'does not change the folder of an existing share, and says so' {
+        Mock Get-SmbShare {
+            [pscustomobject]@{ Name = $Name; Path = 'C:\Somewhere\Else' }
+        }
+        $data = @([pscustomobject]@{ Name = 'Data'; Path = $folder })
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count | Should -Be 1
+        $result[0].Errors[0] |
+            Should -BeLike "Failed to create or update share 'Data': the share exists on 'C:\Somewhere\Else'*"
+        $result[0].Messages | Should -Not -Contain "Updated share 'Data' on '$folder'"
+        Should -Invoke Set-SmbShare -Times 0 -Exactly
+    }
+    It 'updates an existing share that is already on the configured folder' {
+        Mock Get-SmbShare {
+            [pscustomobject]@{ Name = $Name; Path = "$folder\" }
+        }
+        $data = @([pscustomobject]@{ Name = 'Data'; Path = $folder })
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count | Should -Be 0
+        Should -Invoke Set-SmbShare -Times 1 -Exactly
+    }
     It 'does not export administrative shares' {
         Mock Get-SmbShare {
             [pscustomobject]@{

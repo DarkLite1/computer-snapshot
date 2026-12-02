@@ -909,15 +909,22 @@ function Get-RestoreAnswerFileEntriesHC {
         return
     }
 
+    # One unreadable subfolder must not hide the answer files next to it
     $listParams = @{
-        LiteralPath = $folder
-        Filter      = '*.json'
-        File        = $true
-        Recurse     = $true
-        ErrorAction = 'Stop'
+        LiteralPath   = $folder
+        Filter        = '*.json'
+        File          = $true
+        Recurse       = $true
+        ErrorAction   = 'SilentlyContinue'
+        ErrorVariable = 'listErrors'
+    }
+    $files = @(Get-ChildItem @listParams)
+
+    foreach ($listError in @($listErrors)) {
+        Write-Warning "Answer files skipped: $($listError.Exception.Message)"
     }
 
-    foreach ($file in Get-ChildItem @listParams) {
+    foreach ($file in $files) {
         $answered = 0
         $problem = $null
 

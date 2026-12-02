@@ -55,6 +55,37 @@ Describe 'Answer grid password masking' {
     }
 }
 
+Describe 'Answer file listing' {
+    It 'lists the readable answer files when a subfolder cannot be read' {
+        $root = Join-Path $TestDrive 'listing'
+        $locked = "$root\Answers\Locked"
+        $null = New-Item -Path "$root\Answers\Open", $locked -ItemType Directory
+        '{"Answers":{}}' | Set-Content -LiteralPath "$root\Answers\Open\A.json"
+        '{"Answers":{}}' | Set-Content -LiteralPath "$locked\B.json"
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $deny = New-Object Security.AccessControl.FileSystemAccessRule @(
+            $user, 'ListDirectory', 'Deny'
+        )
+        $acl = Get-Acl -LiteralPath $locked
+        $acl.AddAccessRule($deny)
+        Set-Acl -LiteralPath $locked -AclObject $acl
+
+        Mock Write-Warning
+        try {
+            $entries = @(
+                Get-RestoreAnswerFileEntriesHC -RootFolder $root -Questions @()
+            )
+        }
+        finally {
+            $acl.RemoveAccessRule($deny) | Out-Null
+            Set-Acl -LiteralPath $locked -AclObject $acl
+        }
+
+        $entries.Path | Should -Be @('Open\A.json')
+        Should -Invoke Write-Warning -Times 1 -Exactly
+    }
+}
+
 Describe 'Answer grid installers' {
     BeforeAll {
         Add-Type -AssemblyName System.Windows.Forms

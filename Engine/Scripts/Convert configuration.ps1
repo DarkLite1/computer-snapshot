@@ -354,6 +354,21 @@ foreach ($property in $old.StartScript.Snapshot.PSObject.Properties) {
     }
 }
 
+# Version 1 had no data for these sections, so there is nothing to convert
+$notInVersion1 = @(
+    'EnvironmentVariables', 'HostsFileEntries', 'PowerSettings', 'Services',
+    'AccountPolicy'
+)
+foreach ($name in $notInVersion1) {
+    if ($old.StartScript.Snapshot.$name) {
+        throw (
+            "Old snapshot item '$name' cannot be converted: version 1 " +
+            'has no data for it. Disable it, or add the section to the ' +
+            'converted configuration by hand.'
+        )
+    }
+}
+
 $items = [ordered]@{}
 foreach ($name in $order) {
     if (-not $old.StartScript.Snapshot.$name) {
@@ -406,25 +421,37 @@ foreach ($name in $order) {
             }
         }
         { $_ -in @('StartCustomScriptsBefore', 'StartCustomScriptsAfter') } {
+            # Before and after scripts may share a name with other content
+            $scriptFolder = Join-Path $RootFolder (
+                "Files\$($oldFile.BaseName)\$name"
+            )
+            $childParams = @{
+                LiteralPath = $folder
+                Filter      = '*.ps1'
+                File        = $true
+                ErrorAction = 'Stop'
+            }
             $data = @(
                 foreach (
-                    $file in
-                    Get-ChildItem -LiteralPath $folder -Filter '*.ps1' -File |
-                    Sort-Object Name
+                    $file in Get-ChildItem @childParams | Sort-Object Name
                 ) {
                     [pscustomobject]@{
-                        Path = Copy-LegacyAssetHC $file.FullName (
-                            Join-Path $RootFolder "Files\$($oldFile.BaseName)"
-                        )
+                        Path = Copy-LegacyAssetHC $file.FullName $scriptFolder
                     }
                 }
             )
         }
         'ScheduledTasks' {
+            $childParams = @{
+                LiteralPath = $folder
+                Filter      = '*.xml'
+                File        = $true
+                ErrorAction = 'Stop'
+            }
             $data = @(
                 foreach (
                     $file in
-                    Get-ChildItem -LiteralPath $folder -Filter '*.xml' -File |
+                    Get-ChildItem @childParams |
                     Where-Object { $_.Name -notlike '* - Definition.xml' }
                 ) {
                     $task = Import-Clixml -LiteralPath $file.FullName

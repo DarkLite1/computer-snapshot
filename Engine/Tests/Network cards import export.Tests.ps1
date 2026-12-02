@@ -104,6 +104,16 @@ Describe 'Network profile restoration' {
         Should -Invoke Set-NetConnectionProfile -Times 0 -Exactly
         $result.Messages -join ';' | Should -Match 'DomainAuthenticated'
     }
+    It 'does not overwrite the automatic $PROFILE variable' {
+        $importParams = @{
+            Action     = 'Import'
+            Data       = $data
+            RootFolder = $TestDrive
+        }
+        $null = . $scriptPath @importParams
+
+        $PROFILE | Should -BeOfType [string]
+    }
     It 'does not reapply an already correct category' {
         $data[0].Change.NetworkCategory = 'Public'
 

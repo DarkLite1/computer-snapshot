@@ -1083,19 +1083,19 @@ else {
                         $_.NetworkCategory -ne $change.NetworkCategory
                     }
                 )
-                foreach ($profile in $profilesToChange) {
+                foreach ($categoryProfile in $profilesToChange) {
                     Write-Verbose (
                         "Network card $($label): set network category"
                     )
                     $profileParams = @{
-                        InterfaceIndex  = $profile.InterfaceIndex
+                        InterfaceIndex  = $categoryProfile.InterfaceIndex
                         NetworkCategory = $change.NetworkCategory
                     }
                     Set-NetConnectionProfile @profileParams
                     $messages.Add(
                         'Changed network category of network card ' +
-                        "$label from '$($profile.NetworkCategory)' to " +
-                        "'$($change.NetworkCategory)'"
+                        "$label from '$($categoryProfile.NetworkCategory)' " +
+                        "to '$($change.NetworkCategory)'"
                     )
                     $changes++
                 }

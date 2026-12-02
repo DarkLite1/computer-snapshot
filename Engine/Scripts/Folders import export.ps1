@@ -77,7 +77,7 @@ if ($Action -eq 'Export') {
 else {
     #region Apply section
     Write-Verbose 'Import Folders'
-    foreach ($path in @($Data.FolderPaths)) {
+    foreach ($path in @($Data.FolderPaths | Where-Object { $null -ne $_ })) {
         try {
             Write-Verbose "Folder '$path'"
             # %ProgramData%\Vendor becomes C:\ProgramData\Vendor

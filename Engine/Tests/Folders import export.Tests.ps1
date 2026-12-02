@@ -62,6 +62,25 @@ Describe 'Folders import' {
         $good | Should -Exist
         'relative' | Should -Not -Exist
     }
+    It 'does not report a missing FolderPaths or a null item as a folder' {
+        $good = Join-Path $TestDrive 'NullSafe'
+        $withoutPaths = [pscustomobject]@{ Other = 'value' }
+        $withNull = [pscustomobject]@{ FolderPaths = @($null, $good) }
+
+        $first = @(
+            & $scriptPath -Action Import -Data $withoutPaths `
+                -RootFolder $TestDrive
+        )
+        $second = @(
+            & $scriptPath -Action Import -Data $withNull -RootFolder $TestDrive
+        )
+
+        $first[0].Errors.Count |
+            Should -Be 0 -Because ($first[0].Errors -join '; ')
+        $second[0].Errors.Count |
+            Should -Be 0 -Because ($second[0].Errors -join '; ')
+        $second[0].Messages | Should -Be @("Created folder '$good'")
+    }
     It 'expands environment variables and reports unknown ones' {
         $env:COMPUTER_SNAPSHOT_TEST = $TestDrive
         try {

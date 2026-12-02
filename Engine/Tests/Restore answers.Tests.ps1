@@ -338,6 +338,25 @@ Describe 'Answer file reading and resolution' {
     }
 }
 
+Describe 'Secret redaction in text' {
+    It 'redacts a URL encoded secret written with lowercase hex digits' {
+        $protectParams = @{
+            Text         = 'path=a%2fb&x=1'
+            SecretValues = @('a/b')
+        }
+        Protect-RestoreInputTextHC @protectParams |
+            Should -Be 'path=[redacted]&x=1'
+    }
+    It 'redacts the JSON escaped form of a secret ending in a quote' {
+        $protectParams = @{
+            Text         = '{"password":"ab\""}'
+            SecretValues = @('ab"')
+        }
+        Protect-RestoreInputTextHC @protectParams |
+            Should -Be '{"password":"[redacted]"}'
+    }
+}
+
 Describe 'Test-ConfigurationBeforeInputHC' {
     It ('leaves problems of placeholder values for later and reports ' +
         'the others') {

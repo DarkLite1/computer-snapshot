@@ -1793,8 +1793,16 @@ function Protect-RestoreInputTextHC {
         $secret
         [System.Security.SecurityElement]::Escape($secret)
         [System.Net.WebUtility]::HtmlEncode($secret)
-        [System.Uri]::EscapeDataString($secret)
-        (ConvertTo-Json -InputObject $secret -Compress).Trim('"')
+        $urlEncoded = [System.Uri]::EscapeDataString($secret)
+        $urlEncoded
+        # Some programs write the hex digits in lowercase
+        [regex]::Replace(
+            $urlEncoded,
+            '%[0-9A-F]{2}',
+            { param($escape) $escape.Value.ToLowerInvariant() }
+        )
+        $json = ConvertTo-Json -InputObject $secret -Compress
+        $json.Substring(1, $json.Length - 2)
         $secret.Replace("'", "''")
     }
 

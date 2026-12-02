@@ -738,6 +738,9 @@ Describe 'Export scheduled task folders' {
         @(Get-WizardTaskFolderHC -Text '\') | Should -Be @('\')
         { Get-WizardTaskFolderHC -Text '\HC\, Ven|dor' } |
             Should -Throw "*'\Ven|dor\'*not allowed*"
+        { Get-WizardTaskFolderHC -Text 'HC\..\Other' } |
+            Should -Throw "*'\HC\..\Other\'*not allowed*"
+        { Get-WizardTaskFolderHC -Text '.' } | Should -Throw "*not allowed*"
     }
     It 'asks for confirmation only for the root folder' {
         Mock Show-WizardQuestionHC { [Windows.Forms.DialogResult]::No }

@@ -294,7 +294,10 @@ function Get-WizardTaskFolderHC {
     )
     foreach ($folder in $folders) {
         foreach ($name in @($folder.Split('\') | Where-Object { $_ })) {
-            if ($name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) {
+            if (
+                $name -in '.', '..' -or
+                $name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0
+            ) {
                 throw (
                     "Task folder '$folder' contains characters that are " +
                     'not allowed in a folder name.'

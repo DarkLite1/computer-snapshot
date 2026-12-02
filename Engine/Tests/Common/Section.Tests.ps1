@@ -283,3 +283,11 @@ Describe 'Get-ExportTaskFolderHC' {
             Should -BeExactly @('\HC\', '\Vendor\')
     }
 }
+
+Describe 'Test-HostsIPAddressHC' {
+    It 'accepts plain addresses and rejects a bracketed IPv6 address' {
+        Test-HostsIPAddressHC '10.0.0.1' | Should -BeTrue
+        Test-HostsIPAddressHC '::1' | Should -BeTrue
+        Test-HostsIPAddressHC '[::1]' | Should -BeFalse
+    }
+}

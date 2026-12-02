@@ -319,6 +319,7 @@ function Test-HostsIPAddressHC {
 
     if (
         $Value -isnot [string] -or
+        $Value -match '[\[\]]' -or
         -not [Net.IPAddress]::TryParse($Value, [ref]$address)
     ) {
         return $false

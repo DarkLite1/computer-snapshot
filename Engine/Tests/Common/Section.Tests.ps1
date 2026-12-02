@@ -287,6 +287,23 @@ Describe 'Get-ExportTaskFolderHC' {
     }
 }
 
+Describe 'Expand-PathVariableHC' {
+    BeforeEach {
+        $env:CS_TEST_PERCENT = 'a%b%c'
+    }
+    AfterEach {
+        Remove-Item Env:\CS_TEST_PERCENT -ErrorAction SilentlyContinue
+    }
+    It 'keeps a percent pattern that comes from a variable value' {
+        Expand-PathVariableHC -Path '%CS_TEST_PERCENT%\x' |
+            Should -Be 'a%b%c\x'
+    }
+    It 'throws for a variable in the path that does not exist' {
+        { Expand-PathVariableHC -Path '%CS_TEST_NO_SUCH_VAR%\x' } |
+            Should -Throw "*unknown environment variable*"
+    }
+}
+
 Describe 'Test-EmptySectionHC' {
     It 'treats an empty list like an empty array' {
         $list = New-Object 'System.Collections.Generic.List[object]'

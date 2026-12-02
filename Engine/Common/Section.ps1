@@ -742,8 +742,12 @@ function Expand-PathVariableHC {
 
     $expandedPath = [Environment]::ExpandEnvironmentVariables($Path)
 
-    if ($expandedPath -match '%([^%\\]+)%') {
-        throw "unknown environment variable '%$($Matches[1])%'"
+    # Only a name written in the path counts, not a '%x%' in a variable's value
+    foreach ($match in [regex]::Matches($Path, '%([^%\\]+)%')) {
+        $name = $match.Groups[1].Value
+        if ($null -eq [Environment]::GetEnvironmentVariable($name)) {
+            throw "unknown environment variable '%$name%'"
+        }
     }
 
     $expandedPath

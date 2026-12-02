@@ -2041,62 +2041,76 @@ function Set-RestoreWizardQuestionsHC {
 
     $state = $Wizard.Tag
     $gridHost = Find-RestoreWizardControlHC $Wizard 'AnswerGridHost'
+    $oldGrid = $state.AnswerGrid
     $earlier = $null
+    $newGrid = $null
 
-    # Keep what was typed or changed, and the unchecked installers; the
-    # rest comes from the answer file
-    if ($null -ne $state.AnswerGrid) {
-        $state.SoftwareSkip = Get-RestoreAnswerGridSkipHC -Grid (
-            $state.AnswerGrid
-        )
-        $earlier = Get-RestoreAnswerGridChangesHC -Grid $state.AnswerGrid
-        Clear-RestoreAnswerGridHC -Grid $state.AnswerGrid
-        $gridHost.Controls.Remove($state.AnswerGrid)
-        $state.AnswerGrid.Dispose()
-    }
+    # The new grid is built before the old one goes, so a failure leaves
+    # the questions step as it was
+    try {
+        # Keep what was typed or changed, and the unchecked installers; the
+        # rest comes from the answer file
+        if ($null -ne $oldGrid) {
+            $state.SoftwareSkip = Get-RestoreAnswerGridSkipHC -Grid $oldGrid
+            $earlier = Get-RestoreAnswerGridChangesHC -Grid $oldGrid
+        }
 
-    if ($FromAnswerFile -and $null -ne $earlier -and $state.FileAnswers) {
-        foreach ($placeholder in @($earlier.Keys)) {
-            if ($state.FileAnswers[$placeholder]) {
-                $earlier.Remove($placeholder)
+        if ($FromAnswerFile -and $null -ne $earlier -and $state.FileAnswers) {
+            foreach ($placeholder in @($earlier.Keys)) {
+                if ($state.FileAnswers[$placeholder]) {
+                    $earlier.Remove($placeholder)
+                }
             }
         }
-    }
 
-    $gridParams = @{
-        Questions  = $Questions
-        Values     = $earlier
-        FileValues = $state.FileAnswers
-        Software   = $state.Software
-        Skip       = $state.SoftwareSkip
-        Font       = $Wizard.Font
-    }
-    $state.AnswerGrid = New-RestoreAnswerGridHC @gridParams
-    $state.AnswerGrid.Tag.Summary = Find-RestoreWizardControlHC $Wizard (
-        'AnswerGridSummary'
-    )
-    $gridHost.Controls.Add($state.AnswerGrid)
-    Update-RestoreAnswerGridHC -Grid $state.AnswerGrid
-
-    $guidance = @(
-        if ($Questions.Count) {
-            'Answer the questions of the checked sections. Click an answer ' +
-            'to type it or choose it from the list. Answers from the ' +
-            'answer file can be changed for this restore only; the file ' +
-            'stays unchanged. Reload answer file reads the file again and ' +
-            'puts its answers back.'
+        $gridParams = @{
+            Questions  = $Questions
+            Values     = $earlier
+            FileValues = $state.FileAnswers
+            Software   = $state.Software
+            Skip       = $state.SoftwareSkip
+            Font       = $Wizard.Font
         }
-        if (@($state.Software).Count) {
-            'Under Software, uncheck an installer to leave it out of this ' +
-            'restore; its questions are then not asked.'
-        }
-        'Click Back to change the sections; your changes are kept.'
-    )
-    (Find-RestoreWizardControlHC $Wizard 'QuestionsGuidance').Text =
-        $guidance -join ' '
+        $newGrid = New-RestoreAnswerGridHC @gridParams
+        $newGrid.Tag.Summary = Find-RestoreWizardControlHC $Wizard (
+            'AnswerGridSummary'
+        )
 
-    if ($null -ne $earlier) {
-        $earlier.Clear()
+        if ($null -ne $oldGrid) {
+            Clear-RestoreAnswerGridHC -Grid $oldGrid
+            $gridHost.Controls.Remove($oldGrid)
+            $oldGrid.Dispose()
+        }
+        $state.AnswerGrid = $newGrid
+        $newGrid = $null
+        $gridHost.Controls.Add($state.AnswerGrid)
+        Update-RestoreAnswerGridHC -Grid $state.AnswerGrid
+
+        $guidance = @(
+            if ($Questions.Count) {
+                'Answer the questions of the checked sections. Click an ' +
+                'answer to type it or choose it from the list. Answers ' +
+                'from the answer file can be changed for this restore ' +
+                'only; the file stays unchanged. Reload answer file reads ' +
+                'the file again and puts its answers back.'
+            }
+            if (@($state.Software).Count) {
+                'Under Software, uncheck an installer to leave it out of ' +
+                'this restore; its questions are then not asked.'
+            }
+            'Click Back to change the sections; your changes are kept.'
+        )
+        (Find-RestoreWizardControlHC $Wizard 'QuestionsGuidance').Text =
+            $guidance -join ' '
+    }
+    finally {
+        if ($null -ne $newGrid) {
+            $newGrid.Dispose()
+        }
+        # Typed answers may hold passwords
+        if ($null -ne $earlier) {
+            $earlier.Clear()
+        }
     }
 }
 
@@ -2445,10 +2459,15 @@ function Invoke-RestoreWizardNextHC {
                 return
             }
 
-            $state.AnswerFile = $selected.Tag.FullName
-            $state.FileAnswers = if ($state.AnswerFile) {
-                Read-RestoreAnswerFileHC -Path $state.AnswerFile
+            # Read first: a file that cannot be read changes nothing
+            $answerFile = $selected.Tag.FullName
+            $fileAnswers = if ($answerFile) {
+                Read-RestoreAnswerFileHC -Path $answerFile
             }
+            $previousAnswerFile = $state.AnswerFile
+            $previousFileAnswers = $state.FileAnswers
+            $state.AnswerFile = $answerFile
+            $state.FileAnswers = $fileAnswers
 
             # Every question, also those the file answers, so a single
             # answer can be changed for this restore
@@ -2457,7 +2476,12 @@ function Invoke-RestoreWizardNextHC {
                     Wizard    = $Wizard
                     Questions = $state.Questions
                 }
-                Set-RestoreWizardQuestionsHC @questionParams
+                try { Set-RestoreWizardQuestionsHC @questionParams }
+                catch {
+                    $state.AnswerFile = $previousAnswerFile
+                    $state.FileAnswers = $previousFileAnswers
+                    throw
+                }
                 Show-RestoreWizardStepHC -Wizard $Wizard -Step 'Questions'
                 return
             }

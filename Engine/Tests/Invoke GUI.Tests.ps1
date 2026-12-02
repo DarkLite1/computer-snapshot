@@ -1988,6 +1988,39 @@ Describe 'Restore wizard' {
         }
         "$root\Answers\Kiosk\.json" | Should -Not -Exist
     }
+    It 'keeps the state when the chosen answer file cannot be read' {
+        & $chooseConfiguration 'Prompted'
+        $next.PerformClick()
+        $item = (& $find 'AnswerFiles').Items |
+            Where-Object Text -eq 'Kiosk\Gent\Kiosk.json'
+        $item.Selected = $true
+        '{"Answers":' | Set-Content -LiteralPath "$root\Answers\Kiosk\Gent\Kiosk.json"
+
+        $next.PerformClick()
+
+        Should -Invoke Show-WizardErrorHC @once
+        $wizard.Tag.AnswerFile | Should -BeNullOrEmpty
+        $wizard.Tag.FileAnswers | Should -BeNullOrEmpty
+        $wizard.Tag.Step | Should -Be 'AnswerFile'
+    }
+    It 'keeps the questions grid when a new one cannot be built' {
+        & $chooseConfiguration 'Prompted'
+        $next.PerformClick()
+        $next.PerformClick()
+        $oldGrid = $wizard.Tag.AnswerGrid
+        Mock New-RestoreAnswerGridHC { throw 'Grid failed' }
+
+        {
+            Set-RestoreWizardQuestionsHC -Wizard $wizard -Questions (
+                $wizard.Tag.Questions
+            )
+        } | Should -Throw '*Grid failed*'
+
+        $oldGrid.IsDisposed | Should -BeFalse
+        $wizard.Tag.AnswerGrid | Should -Be $oldGrid
+        (& $find 'AnswerGridHost').Controls.Contains($oldGrid) |
+            Should -BeTrue
+    }
     It 'shows the guidance labels without mnemonics' {
         & $chooseConfiguration 'Prompted'
         $next.PerformClick()

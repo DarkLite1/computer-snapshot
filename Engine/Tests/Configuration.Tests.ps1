@@ -960,6 +960,21 @@ Describe 'Safe configuration writing' {
         $written = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
         $written.Items.CreateFolders.FolderPaths | Should -Be @('C:\Example')
     }
+    It 'resolves a relative path against the current PowerShell location' {
+        $name = 'relative-{0}.json' -f [guid]::NewGuid().ToString('N')
+        Push-Location -LiteralPath $TestDrive
+
+        try {
+            Write-ConfigurationHC $document $name
+        }
+        finally {
+            Pop-Location
+            Remove-Item -LiteralPath (Join-Path (Get-Location) $name) `
+                -ErrorAction Ignore
+        }
+
+        Join-Path $TestDrive $name | Should -Exist
+    }
     It 'replaces an existing configuration file' {
         '{"existing":true}' | Set-Content -LiteralPath $path -Encoding UTF8
         Write-ConfigurationHC $document $path

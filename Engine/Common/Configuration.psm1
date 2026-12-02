@@ -1361,7 +1361,7 @@ function Write-ConfigurationHC {
     $json = Format-ConfigurationJsonHC $document
 
     #region Write safely: only a complete new file replaces the existing one
-    $fullPath = [IO.Path]::GetFullPath($Path)
+    $fullPath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($Path)
     $folder = [IO.Path]::GetDirectoryName($fullPath)
     $tempName = '.{0}.{1}.tmp' -f (
         [IO.Path]::GetFileName($fullPath),

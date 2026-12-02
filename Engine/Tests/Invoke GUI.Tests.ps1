@@ -53,6 +53,16 @@ Describe 'Answer grid password masking' {
         $result.Value | Should -Be 'Answer'
         $result.FormattingApplied | Should -BeFalse
     }
+    It 'disposes the fonts it created together with the grid' {
+        $fonts = @($grid.Tag.Fonts)
+
+        $fonts.Count | Should -Be 2
+        $grid.Dispose()
+
+        foreach ($font in $fonts) {
+            { $font.GetHeight() } | Should -Throw
+        }
+    }
 }
 
 Describe 'Answer file listing' {

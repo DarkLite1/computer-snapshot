@@ -1834,13 +1834,19 @@ function New-RestoreAnswerGridHC {
         $gridColumn.SortMode = 'NotSortable'
         $null = $grid.Columns.Add($gridColumn)
     }
-    $grid.Columns['Check'].DefaultCellStyle.Font = New-Object Drawing.Font (
-        $Font.FontFamily, 9
-    )
+    $checkFont = New-Object Drawing.Font $Font.FontFamily, 9
+    $grid.Columns['Check'].DefaultCellStyle.Font = $checkFont
     $grid.Columns['Check'].DefaultCellStyle.WrapMode = 'True'
     $grid.AutoSizeRowsMode = 'AllCells'
 
     $headerFont = New-Object Drawing.Font $Font, ([Drawing.FontStyle]::Bold)
+    # The grid owns these fonts
+    $grid.Tag.Fonts = @($checkFont, $headerFont)
+    $grid.Add_Disposed({
+        foreach ($font in $this.Tag.Fonts) {
+            $font.Dispose()
+        }
+    })
     $section = $null
     $labels = Get-SnapshotSectionLabelsHC
     $softwareSection = $labels['Software'][0]

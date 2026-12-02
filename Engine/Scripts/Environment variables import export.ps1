@@ -251,6 +251,9 @@ else {
                         $new = $old
                     }
                 }
+                default {
+                    throw "unknown Action '$entryAction'"
+                }
             }
 
             if ($keptEmptyList) {

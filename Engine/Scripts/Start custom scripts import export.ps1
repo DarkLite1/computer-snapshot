@@ -93,7 +93,11 @@ function Invoke-CustomScriptHC {
         $inputData.Complete()
         $async = $powerShell.BeginInvoke($inputData, $result.Output)
 
-        $wait = [TimeSpan]::FromSeconds($TimeoutSeconds)
+        # WaitOne takes at most Int32.MaxValue milliseconds (about 24.8 days)
+        $waitMilliseconds = [Math]::Min(
+            $TimeoutSeconds * 1000, [double][int]::MaxValue
+        )
+        $wait = [TimeSpan]::FromMilliseconds([Math]::Floor($waitMilliseconds))
         if ($async.AsyncWaitHandle.WaitOne($wait)) {
             try { $powerShell.EndInvoke($async) }
             catch {

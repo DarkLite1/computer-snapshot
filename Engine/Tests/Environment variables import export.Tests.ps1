@@ -72,6 +72,54 @@ Describe 'Environment variables' {
         } -Times 1 -Exactly
         Should -Invoke Send-EnvironmentChangeHC -Times 1 -Exactly
     }
+    It 'reports an unknown Action instead of saying it is correct' {
+        $importParams.Data = @(
+            [pscustomobject]@{
+                Name   = 'VENDOR_HOME'
+                Action = 'Append'
+                Value  = 'D:\Vendor'
+            }
+        )
+
+        $result = & $scriptPath @importParams
+
+        $result.Errors | Should -Be @(
+            "Failed to set Machine variable 'VENDOR_HOME': " +
+            "unknown Action 'Append'"
+        )
+        $result.Messages | Should -BeNullOrEmpty
+        Should -Invoke Set-EnvironmentVariableHC -Times 0 -Exactly
+    }
+    It 'does not rewrite a list that only differs by a trailing semicolon' {
+        Mock Get-EnvironmentVariablesHC {
+            [pscustomobject]@{
+                Name  = 'LISTED'
+                Value = 'C:\One;C:\Two;'
+                Kind  = 'String'
+            }
+        } -ParameterFilter { $Scope -eq 'Machine' }
+        $importParams.Data = @(
+            [pscustomobject]@{
+                Name   = 'LISTED'
+                Action = 'AddToList'
+                Values = @('c:\two')
+            }
+            [pscustomobject]@{
+                Name   = 'LISTED'
+                Action = 'RemoveFromList'
+                Values = @('C:\Other')
+            }
+        )
+
+        $result = & $scriptPath @importParams
+
+        $result.Errors | Should -BeNullOrEmpty
+        $result.Messages | Should -Be @(
+            "Machine variable 'LISTED' is already correct"
+            "Machine variable 'LISTED' is already correct"
+        )
+        Should -Invoke Set-EnvironmentVariableHC -Times 0 -Exactly
+    }
     It 'reports a list that removing would empty instead of saying it is correct' {
         $importParams.Data = @(
             [pscustomobject]@{

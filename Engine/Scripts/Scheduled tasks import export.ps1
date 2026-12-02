@@ -229,9 +229,15 @@ function Test-TaskUnchangedHC {
     try {
         if ([bool]$Existing.Settings.Enabled -ne $Enabled) { return $false }
 
+        # Settings/Enabled is compared through $Existing and $Enabled, as the
+        # task is enabled or disabled after it is registered
         $normalize = {
             param([string]$Text)
             $Text = $Text -replace '^\s*<\?xml[^>]*\?>', ''
+            $Text = $Text -replace (
+                '(?s)(<Settings\b[^>]*(?<!/)>(?:(?!</Settings>).)*?)' +
+                '<Enabled>[^<]*</Enabled>'
+            ), '$1'
             ($Text -replace '>\s+<', '><').Trim()
         }
 

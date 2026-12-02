@@ -432,7 +432,8 @@ function Test-DisplayNameHC {
         [Parameter(Mandatory)][string]$Name,
         [Parameter(Mandatory)][string]$Pattern
     )
-    $escaped = [WildcardPattern]::Escape($Pattern).Replace('`*', '*')
+    # Escape() leaves a backtick before * unescaped in Windows PowerShell 5.1
+    $escaped = [regex]::Replace($Pattern, '[`\[\]?]', '`$0')
     $Name -like $escaped
 }
 
@@ -443,18 +444,24 @@ function Get-UninstallCommandHC {
     )
     $command = [string]$Application.UninstallString
     $isMsi = $command -match '(?i)^\s*"?([^"]*\\)?msiexec(\.exe)?"?\s'
+    # MsiExec /I (or /package) installs or repairs; /X uninstalls
+    $installSwitch = '(?i)\s/(I|package)\s*(\{)'
     if ($Arguments) {
-        if (-not $command) { return $null }
-        # MsiExec /I installs or repairs; /X uninstalls
-        if ($isMsi) { $command = $command -replace '(?i)\s/I\s*(\{)', ' /X$1' }
+        if (-not $command) {
+            if ($Application.QuietUninstallString) {
+                return "$($Application.QuietUninstallString) $Arguments"
+            }
+            return $null
+        }
+        if ($isMsi) { $command = $command -replace $installSwitch, ' /X$2' }
         return "$command $Arguments"
     }
     if ($Application.QuietUninstallString) {
         return $Application.QuietUninstallString
     }
     if ($isMsi) {
-        $command = $command -replace '(?i)\s/I\s*(\{)', ' /X$1'
-        if ($command -notmatch '(?i)\s/q') { $command += ' /qn' }
+        $command = $command -replace $installSwitch, ' /X$2'
+        if ($command -notmatch '(?i)\s/(q|passive)') { $command += ' /qn' }
         if ($command -notmatch '(?i)/norestart') { $command += ' /norestart' }
     }
     $command
@@ -766,6 +773,25 @@ else {
                 if (-not $isFile) {
                     throw "the file '$executablePath' does not exist"
                 }
+                # Validate before the installer runs
+                try {
+                    $successExitCodes = @(
+                        $application.SuccessExitCodes |
+                        Where-Object { $null -ne $_ } |
+                        ForEach-Object { [int]$_ }
+                    )
+                }
+                catch {
+                    throw (
+                        'SuccessExitCodes must be whole numbers that fit ' +
+                        "32 bits: $($_.Exception.Message)"
+                    )
+                }
+
+                if (-not $successExitCodes.Count) {
+                    $successExitCodes = @(0)
+                }
+
                 Write-Verbose "Install executable '$executablePath'"
                 $startParams = @{
                     FilePath    = $executablePath
@@ -774,6 +800,13 @@ else {
                 }
                 if ($application.Arguments) {
                     $startParams.ArgumentList = $application.Arguments
+                }
+                # Start-Process without ShellExecute cannot run an .msi file
+                if ([IO.Path]::GetExtension($executablePath) -eq '.msi') {
+                    $startParams.FilePath = 'msiexec.exe'
+                    $startParams.ArgumentList = (
+                        "/i `"$executablePath`" $($application.Arguments)"
+                    ).TrimEnd()
                 }
                 $process = Start-Process @startParams
                 $waitParams = @{
@@ -791,16 +824,6 @@ else {
                     StartedBy = 'installer'
                 }
                 $leftRunning = Get-LeftRunningTextHC @leftRunningParams
-                $successExitCodes = @(
-                    $application.SuccessExitCodes |
-                    Where-Object { $null -ne $_ } |
-                    ForEach-Object { [int]$_ }
-                )
-
-                if (-not $successExitCodes.Count) {
-                    $successExitCodes = @(0)
-                }
-
                 $resultParams = @{
                     ExitCode         = $exitCode
                     What             = 'the installation'

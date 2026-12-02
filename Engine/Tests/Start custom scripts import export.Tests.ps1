@@ -77,6 +77,22 @@ cmd.exe /c exit 3
         $result[0].Messages | Should -Contain 'Files\slow.ps1: started'
         $result[0].Messages | Should -Contain "Ran script 'Files\ok.ps1'"
     }
+    It 'runs a script with a time limit longer than a wait can handle' {
+        $data = @(
+            [pscustomobject]@{
+                Path           = 'Files\ok.ps1'
+                TimeoutMinutes = 1000000000
+            }
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $customRoot
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        $result[0].Messages | Should -Contain "Ran script 'Files\ok.ps1'"
+    }
     It 'accepts exit codes of programs a script ran, not only exit statements' {
         $data = @(
             [pscustomobject]@{

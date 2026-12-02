@@ -117,6 +117,43 @@ Describe 'Scheduled tasks import and export' {
         )
         Should -Invoke Register-ScheduledTask -Times 2 -Exactly
     }
+    It 'ignores Settings/Enabled in the XML when comparing a task' {
+        $existing = [pscustomobject]@{
+            TaskName  = 'Off'
+            TaskPath  = '\HC\'
+            Settings  = [pscustomobject]@{ Enabled = $false }
+            Principal = [pscustomobject]@{ UserId = 'SYSTEM' }
+        }
+        Mock Get-ScheduledTask { $existing } -ParameterFilter {
+            $TaskName -eq 'Off'
+        }
+        Mock Export-ScheduledTask {
+            '<Task><Settings><Enabled>false</Enabled><Hidden>true</Hidden>' +
+            '</Settings><Actions/></Task>'
+        }
+        $data = @(
+            [pscustomobject]@{
+                TaskName = 'Off'; TaskPath = '\HC\'; Enabled = $false
+                Xml = '<Task><Settings><Enabled>true</Enabled>' +
+                    '<Hidden>true</Hidden></Settings><Actions/></Task>'
+            }
+            [pscustomobject]@{
+                TaskName = 'Off'; TaskPath = '\HC\'; Enabled = $false
+                Xml = '<Task><Settings><Enabled>true</Enabled>' +
+                    '<Hidden>false</Hidden></Settings><Actions/></Task>'
+            }
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Messages | Should -Be @(
+            "Scheduled task '\HC\Off' is already correct (disabled, runs as SYSTEM)"
+            "Replaced scheduled task '\HC\Off' (disabled, runs as SYSTEM)"
+        )
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly
+    }
     It 'registers a task whose name has wildcard characters, with no trailing backslash on the folder' {
         Mock Get-ScheduledTask {
             [pscustomobject]@{ TaskName = 'Backup [v2]'; TaskPath = '\HC\' }

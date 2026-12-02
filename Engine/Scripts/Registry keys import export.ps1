@@ -24,6 +24,8 @@
       unloaded again, also when setting a value fails.
     - When the user has no profile yet, it is created first, which requires
       UserPassword.
+    - HKCU:\Software\Classes of a user who is not signed in is refused: it is
+      stored in UsrClass.dat, which is not loaded.
 
     Each failed value or user is reported in Errors and the remaining values
     and users are still processed.
@@ -328,10 +330,19 @@ function Get-RegistryEntryLabelHC {
 
 function Set-RegistryValuesHC {
     # Apply each entry independently; HKCU is redirected to $UserRoot when
-    # given
-    param($RegistryKeys, [string]$UserRoot, [string]$UserLabel)
+    # given. $UserRoot is an NTUSER.DAT loaded offline when $OfflineUser is set
+    param(
+        $RegistryKeys,
+        [string]$UserRoot,
+        [string]$UserLabel,
+        [switch]$OfflineUser
+    )
 
     $hkcuPattern = '^(HKCU:|Registry::HKEY_CURRENT_USER)(?=\\|$)'
+    # HKCU\Software\Classes comes from UsrClass.dat, which is not loaded
+    $classesPattern = (
+        '(?i)^Registry::HKEY_USERS\\[^\\]+\\Software\\Classes(\\|$)'
+    )
 
     # A missing section is $null, and @($null) would loop once over nothing
     foreach ($entry in @($RegistryKeys | Where-Object { $null -ne $_ })) {
@@ -343,6 +354,13 @@ function Set-RegistryValuesHC {
             $path = ConvertTo-RegistryPathHC -Path $entry.Path
             if ($UserRoot) {
                 $path = $path -replace $hkcuPattern, $UserRoot
+            }
+            if ($OfflineUser -and $path -match $classesPattern) {
+                throw (
+                    'the user is not signed in, and HKCU:\Software\Classes ' +
+                    'is not part of their NTUSER.DAT but of UsrClass.dat, ' +
+                    'which is not loaded; the values would not take effect'
+                )
             }
 
             $messages.Add(
@@ -537,6 +555,7 @@ else {
                 RegistryKeys = $user.RegistryKeys
                 UserRoot     = $userRoot
                 UserLabel    = $user.UserName
+                OfflineUser  = [bool]$tempKey
             }
             Set-RegistryValuesHC @params
         }

@@ -13,23 +13,42 @@ Describe 'Services' {
         $scriptPath = "$PSScriptRoot\..\Scripts\Services import export.ps1"
         function Get-ServiceStartupTypeHC { param($Name) }
         function Set-ServiceStartupTypeHC { param($Name, $StartupType) }
+        # The real cmdlets only accept service controllers, not fake services
+        function Start-Service {
+            param([Parameter(ValueFromPipeline)]$InputObject)
+        }
+        function Stop-Service {
+            param([Parameter(ValueFromPipeline)]$InputObject, [switch]$Force)
+        }
     }
     BeforeEach {
         Mock Get-Service {
-            [pscustomobject]@{
-                Name        = 'Spooler'
-                DisplayName = 'Print Spooler'
-                Status      = 'Running'
-            }
-        } -ParameterFilter { $Name -eq 'Spooler' }
-        Mock Get-Service {
-            [pscustomobject]@{
-                Name        = 'wuauserv'
-                DisplayName = 'Windows Update'
-                Status      = 'Stopped'
-            }
-        } -ParameterFilter { $Name -eq 'wuauserv' }
-        Mock Get-Service {} -ParameterFilter { $Name -eq 'Missing' }
+            $services = @(
+                [pscustomobject]@{
+                    Name        = 'Spooler'
+                    DisplayName = 'Print Spooler'
+                    Status      = 'Running'
+                }
+                [pscustomobject]@{
+                    Name        = 'wuauserv'
+                    DisplayName = 'Windows Update'
+                    Status      = 'Stopped'
+                }
+                [pscustomobject]@{
+                    Name        = 'Odd [v2]'
+                    DisplayName = 'Odd service'
+                    Status      = 'Stopped'
+                }
+                [pscustomobject]@{
+                    Name        = 'Odd v'
+                    DisplayName = 'Other odd service'
+                    Status      = 'Running'
+                }
+            )
+            # -Name reads [ ] * ? as wildcards, like the real cmdlet
+            if ($Name) { $services | Where-Object { $_.Name -like $Name } }
+            else { $services }
+        }
         Mock Get-ServiceStartupTypeHC { 'Automatic' }
         Mock Set-ServiceStartupTypeHC
         Mock Start-Service
@@ -53,10 +72,10 @@ Describe 'Services' {
             $Name -eq 'Spooler' -and $StartupType -eq 'Disabled'
         } -Times 1 -Exactly
         Should -Invoke Stop-Service -ParameterFilter {
-            $Name -eq 'Spooler' -and $Force
+            $InputObject.Name -eq 'Spooler' -and $Force
         } -Times 1 -Exactly
         Should -Invoke Start-Service -ParameterFilter {
-            $Name -eq 'wuauserv'
+            $InputObject.Name -eq 'wuauserv'
         } -Times 1 -Exactly
         $result.Messages | Should -Be @(
             ("Changed the startup type of service 'Spooler' (Print " +
@@ -95,6 +114,20 @@ Describe 'Services' {
         )
         Should -Invoke Set-ServiceStartupTypeHC -ParameterFilter {
             $Name -eq 'Spooler'
+        } -Times 1 -Exactly
+    }
+    It 'matches a name with [ ] exactly and skips an empty list item' {
+        $importParams.Data = @(
+            $null
+            [pscustomobject]@{ Name = 'Odd [v2]'; Status = 'Running' }
+        )
+
+        $result = & $scriptPath @importParams
+
+        $result.Errors | Should -BeNullOrEmpty
+        $result.Messages | Should -Be @("Started service 'Odd [v2]' (Odd service)")
+        Should -Invoke Start-Service -ParameterFilter {
+            $InputObject.Name -eq 'Odd [v2]'
         } -Times 1 -Exactly
     }
     It 'refuses a service listed twice or Disabled and Running' {

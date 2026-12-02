@@ -288,6 +288,48 @@ Describe 'Software import' {
                 'failed with exit code 1603, success exit codes are 0, 1')
         )
     }
+    It 'does not run the installer when SuccessExitCodes does not fit 32 bits' {
+        $data = [pscustomobject]@{
+            Install = @(
+                [pscustomobject]@{
+                    ExecutablePath   = 'Software\ok.exe'
+                    SuccessExitCodes = @(3000000000)
+                }
+            )
+        }
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count | Should -Be 1
+        $result[0].Errors[0] | Should -BeLike (
+            "Failed to install 'Software\ok.exe': SuccessExitCodes must be " +
+            'whole numbers that fit 32 bits*'
+        )
+        Should -Invoke Start-Process -Times 0 -Exactly
+    }
+    It 'runs an .msi installer through msiexec.exe' {
+        $data = [pscustomobject]@{
+            Install = @(
+                [pscustomobject]@{
+                    ExecutablePath = 'Software\app.msi'
+                    Arguments      = '/qn'
+                }
+            )
+        }
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
+            $FilePath -eq 'msiexec.exe' -and
+            $ArgumentList -like '/i "*\Software\app.msi" /qn'
+        }
+    }
     It 'gives uninstallers and installers TimeoutMinutes, by default 15' {
         $data = [pscustomobject]@{
             Remove  = @(
@@ -578,6 +620,56 @@ Describe 'Software removal by pattern' {
             $UninstallString -eq 'C:\Tool2\uninst.exe /S'
         }
     }
+    It ('rewrites msiexec /package to /X, accepts /passive as quiet and ' +
+        'uses the quiet command with UninstallArguments') {
+        $fakeApplications.Clear()
+        foreach ($fake in @(
+                , @('Pkg App', 'msiexec /package {BBBB}', $null)
+                , @('Passive App', 'MsiExec.exe /X{CCCC} /passive', $null)
+                , @('Quiet Only', $null, 'C:\Quiet\uninst.exe /quiet')
+            )) {
+            $fakeApplications.Add(
+                [pscustomobject]@{
+                    DisplayName          = $fake[0]
+                    UninstallString      = $fake[1]
+                    QuietUninstallString = $fake[2]
+                    User                 = $null
+                }
+            )
+        }
+        Mock Remove-ApplicationHC {
+            $null = $fakeApplications.RemoveAll(
+                { param($a) $a.DisplayName -eq $ApplicationName }
+            )
+            New-FakeProcessResultHC 0
+        }
+        $data = [pscustomobject]@{
+            Remove = @(
+                [pscustomobject]@{ DisplayName = 'Pkg App' }
+                [pscustomobject]@{ DisplayName = 'Passive App' }
+                [pscustomobject]@{
+                    DisplayName        = 'Quiet Only'
+                    UninstallArguments = '/S'
+                }
+            )
+        }
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        Should -Invoke Remove-ApplicationHC -Times 1 -Exactly -ParameterFilter {
+            $UninstallString -eq 'msiexec /X{BBBB} /qn /norestart'
+        }
+        Should -Invoke Remove-ApplicationHC -Times 1 -Exactly -ParameterFilter {
+            $UninstallString -eq 'MsiExec.exe /X{CCCC} /passive /norestart'
+        }
+        Should -Invoke Remove-ApplicationHC -Times 1 -Exactly -ParameterFilter {
+            $UninstallString -eq 'C:\Quiet\uninst.exe /quiet /S'
+        }
+    }
     It ('runs UninstallCommand once for all matches and accepts its ' +
         'SuccessExitCodes') {
         Mock Remove-ApplicationHC {
@@ -663,6 +755,48 @@ Describe 'Software removal by pattern' {
         $result[0].Errors.Count |
             Should -Be 0 -Because ($result[0].Errors -join '; ')
         $fakeApplications.Count | Should -Be 0
+    }
+}
+
+Describe 'Display name matching' {
+    BeforeAll {
+        $scriptFile = "$PSScriptRoot\..\Scripts\Software import export.ps1"
+        . $scriptFile -Action Export -RootFolder $TestDrive | Out-Null
+        $tick = [string][char]96
+    }
+    It 'treats only * as a wildcard, also after a backtick' {
+        Test-DisplayNameHC -Name "a${tick}b" -Pattern "a${tick}*" |
+            Should -BeTrue
+        Test-DisplayNameHC -Name 'a*b' -Pattern "a${tick}*b" |
+            Should -BeFalse
+        Test-DisplayNameHC -Name 'App [x64]?' -Pattern 'App [x64]?' |
+            Should -BeTrue
+        Test-DisplayNameHC -Name 'App x' -Pattern 'App [x]' |
+            Should -BeFalse
+    }
+    It 'does the same in Windows PowerShell 5.1' -Skip:(
+        -not (Get-Command powershell.exe -ErrorAction Ignore)
+    ) {
+        $ast = [Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path -LiteralPath $scriptFile).Path, [ref]$null, [ref]$null
+        )
+        $function = $ast.Find({
+                $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and
+                $args[0].Name -eq 'Test-DisplayNameHC'
+            }, $true).Extent.Text
+        $command = (
+            "$function; " +
+            "`$t = [string][char]96; " +
+            'Test-DisplayNameHC -Name "a${t}b" -Pattern "a${t}*"; ' +
+            'Test-DisplayNameHC -Name "a*b" -Pattern "a${t}*b"'
+        )
+        $encoded = [Convert]::ToBase64String(
+            [Text.Encoding]::Unicode.GetBytes($command)
+        )
+
+        $output = @(powershell.exe -NoProfile -EncodedCommand $encoded)
+
+        $output | Should -Be @('True', 'False')
     }
 }
 

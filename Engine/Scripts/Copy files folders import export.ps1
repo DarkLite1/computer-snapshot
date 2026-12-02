@@ -61,6 +61,21 @@ function Copy-FilledFileHC {
     ) {
         New-Object System.Text.UTF8Encoding $true
     }
+    # Checked before UTF-16, as FF FE 00 00 also starts with the UTF-16 mark
+    elseif (
+        $bytes.Length -ge 4 -and
+        $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE -and
+        $bytes[2] -eq 0 -and $bytes[3] -eq 0
+    ) {
+        New-Object System.Text.UTF32Encoding $false, $true
+    }
+    elseif (
+        $bytes.Length -ge 4 -and
+        $bytes[0] -eq 0 -and $bytes[1] -eq 0 -and
+        $bytes[2] -eq 0xFE -and $bytes[3] -eq 0xFF
+    ) {
+        New-Object System.Text.UTF32Encoding $true, $true
+    }
     elseif (
         $bytes.Length -ge 2 -and
         $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE
@@ -102,9 +117,12 @@ function Copy-FilledFileHC {
         throw "no answer for the placeholder(s) $($missing -join ', ')"
     }
 
-    foreach ($placeholder in @($placeholders | Select-Object -Unique)) {
-        $text = $text.Replace($placeholder, [string]$Values[$placeholder])
+    # One pass, so an answer that looks like a placeholder is not filled in
+    $evaluator = [Text.RegularExpressions.MatchEvaluator] {
+        param($match)
+        [string]$Values[$match.Value]
     }
+    $text = [regex]::Replace($text, $pattern, $evaluator)
 
     if ([IO.File]::Exists($Destination)) {
         # WriteAllText fails over a hidden or read-only file, unlike

@@ -176,6 +176,46 @@ Describe 'Registry keys import' {
             $Arguments -like 'unload "HKEY_USERS\ComputerSnapshot_*"'
         }
     }
+    It ('refuses HKCU:\Software\Classes for a user who is not signed in, ' +
+        'but not for a signed-in user') {
+        Mock Test-Path { $true } -ParameterFilter {
+            $LiteralPath -eq 'Registry::HKEY_USERS\S-1-5-21-alice'
+        }
+        $classesKey = {
+            [pscustomobject]@{
+                Path  = 'HKCU:\Software\Classes\.abc'
+                Name  = 'Ok'
+                Value = '2'
+                Type  = 'DWORD'
+            }
+        }
+        $data = [pscustomobject]@{
+            RunAsOtherUser = @(
+                [pscustomobject]@{
+                    UserName     = 'bob'
+                    RegistryKeys = @(& $classesKey)
+                }
+                [pscustomobject]@{
+                    UserName     = 'alice'
+                    RegistryKeys = @(& $classesKey)
+                }
+            )
+        }
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count | Should -Be 1
+        $result[0].Errors[0] | Should -BeLike (
+            "User 'bob': Failed to set registry value 'Ok' in " +
+            "'HKCU:\Software\Classes\.abc'*: the user is not signed in*" +
+            'UsrClass.dat*'
+        )
+        $result[0].Messages.Count | Should -Be 1
+        $result[0].Messages[0] | Should -BeLike "User 'alice': *"
+        Should -Invoke New-ItemProperty -Times 1 -Exactly
+    }
     It 'uses the loaded registry of a signed-in user without loading it again' {
         Mock Test-Path { $true } -ParameterFilter {
             $LiteralPath -eq 'Registry::HKEY_USERS\S-1-5-21-alice'

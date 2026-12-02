@@ -273,6 +273,7 @@ function ConvertTo-LoadedConfigurationHC {
             RunElevated         = $false
         }
         Items         = [ordered]@{}
+        ItemsComment  = $null
         Source        = $Source
         Problems      = $problems
     }
@@ -326,6 +327,11 @@ function ConvertTo-LoadedConfigurationHC {
                 if ($property -ceq 'Comment') {
                     if ($Configuration.Settings.Comment -isnot [string]) {
                         $problems.Add("${location}: expected a string")
+                    }
+                    else {
+                        $result.Settings.Comment = (
+                            $Configuration.Settings.Comment
+                        )
                     }
                 }
                 elseif ($property -ceq 'RestartDelaySeconds') {
@@ -381,6 +387,10 @@ function ConvertTo-LoadedConfigurationHC {
         if ($name -ceq 'Comment') {
             if ($Configuration.Items.Comment -isnot [string]) {
                 $problems.Add("$Source > Items.Comment: expected a string")
+            }
+            else {
+                # Kept apart from Items, whose keys are the items to restore
+                $result.ItemsComment = $Configuration.Items.Comment
             }
         }
         elseif ($name -cnotin $script:ItemOrder) {
@@ -1274,6 +1284,18 @@ function Write-ConfigurationHC {
     }
 
     $document.Items = $Configuration.Items
+
+    if ($Configuration.ItemsComment -is [string]) {
+        $items = [ordered]@{ Comment = $Configuration.ItemsComment }
+
+        foreach ($name in @(Get-PropertiesHC $Configuration.Items)) {
+            if ($name -cne 'Comment') {
+                $items[$name] = $Configuration.Items.$name
+            }
+        }
+
+        $document.Items = $items
+    }
     $json = Format-ConfigurationJsonHC $document
 
     #region Write safely: only a complete new file replaces the existing one

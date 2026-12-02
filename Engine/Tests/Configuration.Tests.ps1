@@ -766,6 +766,22 @@ Describe 'Version 2 configuration' {
                 Should -Match 'SchemaVersion: expected 3' -Because "$version"
         }
     }
+    It 'keeps the comments of Settings and Items when read and written' {
+        $configuration.Settings = @{ Comment = 'Settings note' }
+        $configuration.Items.Comment = 'Items note'
+        Write-ConfigurationHC $configuration $path
+        $loaded = Read-ConfigurationHC $path $TestDrive
+        $loaded.Settings.Comment | Should -Be 'Settings note'
+        @($loaded.Items.Keys) | Should -Not -Contain 'Comment'
+
+        $copy = Join-Path $TestDrive 'copy.json'
+        Write-ConfigurationHC $loaded $copy
+        $text = [IO.File]::ReadAllText($copy)
+        $text | Should -Match '"Settings": \{\r?\n    "Comment": "Settings note"'
+        $text | Should -Match '"Items": \{\r?\n    "Comment": "Items note"'
+        @(Test-ConfigurationHC (Read-ConfigurationHC $copy $TestDrive) `
+            $TestDrive).Count | Should -Be 0
+    }
     It 'reports three independent problems together' {
         $configuration.SchemaVersion = 1
         $configuration.Items.Unknown = @{}

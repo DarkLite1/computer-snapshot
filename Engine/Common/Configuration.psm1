@@ -898,7 +898,21 @@ function Test-ConfigurationHC {
                     }
                 }
             }
+            'CreateFolders' {
+                $folders = @($data.FolderPaths)
+
+                for ($index = 0; $index -lt $folders.Count; $index++) {
+                    if ([string]::IsNullOrWhiteSpace($folders[$index])) {
+                        $problems.Add(
+                            "${location}.FolderPaths[$index]: expected a " +
+                            'folder path'
+                        )
+                    }
+                }
+            }
             'ScheduledTasks' {
+                $taskKeys = @{}
+
                 for ($index = 0; $index -lt $data.Count; $index++) {
                     # The XML is inline (Xml) or in an exported file (XmlFile)
                     $xmlProperty = 'Xml'
@@ -930,6 +944,31 @@ function Test-ConfigurationHC {
                         $problems.Add(
                             "${location}[$index].Enabled: expected a Boolean"
                         )
+                    }
+
+                    $taskName = $data[$index].TaskName
+                    $taskPath = $data[$index].TaskPath
+
+                    if (
+                        $taskName -is [string] -and
+                        $taskPath -is [string] -and
+                        -not [string]::IsNullOrWhiteSpace($taskName) -and
+                        -not [string]::IsNullOrWhiteSpace($taskPath)
+                    ) {
+                        $folder = $taskPath.Trim('\')
+                        $taskKey = ('\' + $folder + '\' + $taskName.Trim()).
+                            ToLowerInvariant()
+
+                        if ($taskKeys.ContainsKey($taskKey)) {
+                            $problems.Add(
+                                "${location}[$index].TaskName: task " +
+                                "'$taskPath$taskName' is already " +
+                                "configured at [$($taskKeys[$taskKey])]"
+                            )
+                        }
+                        else {
+                            $taskKeys[$taskKey] = $index
+                        }
                     }
 
                     # A missing XmlFile is reported by the asset check below

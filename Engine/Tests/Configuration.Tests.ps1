@@ -825,6 +825,29 @@ Describe 'Version 2 configuration' {
         @(Test-ConfigurationHC $configuration $TestDrive) |
             Should -Match "'printer' is already used for ::1"
     }
+    It 'reports duplicate scheduled tasks and blank folder paths' {
+        $task = @{
+            TaskName = 'Backup'; TaskPath = '\Site\'; Xml = '<a/>'
+            Enabled  = $true
+        }
+        $configuration.Items.ScheduledTasks = @(
+            $task
+            @{ TaskName = 'Other'; TaskPath = '\Site\'; Xml = '<a/>';
+                Enabled = $true }
+            @{ TaskName = 'backup'; TaskPath = '\site'; Xml = '<a/>';
+                Enabled = $true }
+        )
+        $configuration.Items.CreateFolders = @{
+            FolderPaths = @('C:\Data', '', '  ')
+        }
+        $problems = @(Test-ConfigurationHC $configuration $TestDrive)
+        $problems.Count | Should -Be 3
+        $problems -join "`n" | Should -Match (
+            'ScheduledTasks\[2\].TaskName: task .* is already configured ' +
+            'at \[0\]')
+        $problems -join "`n" | Should -Match 'FolderPaths\[1\]: expected a'
+        $problems -join "`n" | Should -Match 'FolderPaths\[2\]: expected a'
+    }
     It 'reports three independent problems together' {
         $configuration.SchemaVersion = 1
         $configuration.Items.Unknown = @{}

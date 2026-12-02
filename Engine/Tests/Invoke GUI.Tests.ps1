@@ -1988,6 +1988,17 @@ Describe 'Restore wizard' {
         }
         "$root\Answers\Kiosk\.json" | Should -Not -Exist
     }
+    It 'releases the handle of the process the restore started' {
+        $stream = New-Object IO.MemoryStream
+        $handle = $stream
+        Mock Start-ConfigurationJobHC { $handle }.GetNewClosure()
+        & $chooseConfiguration 'Plain'
+        $next.PerformClick()
+        $next.PerformClick()
+
+        Should -Invoke Start-ConfigurationJobHC @once
+        $stream.CanRead | Should -BeFalse
+    }
     It 'keeps the state when the chosen answer file cannot be read' {
         & $chooseConfiguration 'Prompted'
         $next.PerformClick()

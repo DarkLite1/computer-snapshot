@@ -2344,8 +2344,9 @@ function Start-RestoreWizardJobHC {
         Items             = $state.Items
     }
 
+    $process = $null
     try {
-        $null = Start-ConfigurationJobHC @jobParams @restoreOptions
+        $process = Start-ConfigurationJobHC @jobParams @restoreOptions
     }
     catch {
         if ($null -ne $server) {
@@ -2353,6 +2354,11 @@ function Start-RestoreWizardJobHC {
             $null = $state.AnswerServers.Remove($server)
         }
         throw
+    }
+
+    # The wizard does not wait for the restore; release the handle only
+    if ($process -is [IDisposable]) {
+        $process.Dispose()
     }
 
     if ($null -ne $state.Answers) {

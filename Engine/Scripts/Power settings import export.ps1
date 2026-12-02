@@ -95,8 +95,7 @@ function Get-PowerPlansHC {
 }
 
 function Get-PowerTimeoutHC {
-    # AC and DC in minutes: the last two values of the query, in seconds. A
-    # timeout under a minute rounds up, because 0 would mean never.
+    # AC and DC in seconds: the last two values of the query
     param([Parameter(Mandatory)]$Timeout)
     $values = @(
         Invoke-PowerCfgHC -Arguments @(
@@ -108,8 +107,8 @@ function Get-PowerTimeoutHC {
         throw "powercfg did not return the $($Timeout.Text) timeout"
     }
     [ordered]@{
-        AC = [int][Math]::Ceiling($values[-2] / 60)
-        DC = [int][Math]::Ceiling($values[-1] / 60)
+        AC = [int]$values[-2]
+        DC = [int]$values[-1]
     }
 }
 
@@ -133,7 +132,12 @@ if ($Action -eq 'Export') {
         foreach ($timeout in $timeouts) {
             # One failing query must not hide the other settings
             try {
-                $exportData[$timeout.Name] = Get-PowerTimeoutHC $timeout
+                $seconds = Get-PowerTimeoutHC $timeout
+                # A timeout under a minute rounds up, because 0 means never
+                $exportData[$timeout.Name] = [ordered]@{
+                    AC = [int][Math]::Ceiling($seconds.AC / 60)
+                    DC = [int][Math]::Ceiling($seconds.DC / 60)
+                }
             }
             catch {
                 $errors.Add(
@@ -225,8 +229,18 @@ else {
             $changes = 0
             foreach ($source in @('AC', 'DC')) {
                 $minutes = $wanted.$source
-                if ($null -eq $minutes -or $current[$source] -eq $minutes) {
+                if (
+                    $null -eq $minutes -or
+                    $current[$source] -eq ([int]$minutes * 60)
+                ) {
                     continue
+                }
+                $currentSeconds = $current[$source]
+                $currentText = if ($currentSeconds -and $currentSeconds -lt 60) {
+                    "$currentSeconds seconds"
+                }
+                else {
+                    [Math]::Round($currentSeconds / 60, 1)
                 }
                 Write-Verbose "Power $($timeout.Text) $($source): $minutes"
                 $null = Invoke-PowerCfgHC -Arguments @(
@@ -237,7 +251,7 @@ else {
                 $changes++
                 $messages.Add(
                     "Changed $($timeout.Text) on $source power from " +
-                    "$($current[$source]) to $minutes minutes"
+                    "$currentText to $minutes minutes"
                 )
             }
             if (-not $changes) {

@@ -135,6 +135,33 @@ Describe 'Power settings' {
             'The sleep timeout is already correct'
         )
     }
+    It 'sets a timeout that is not a whole number of minutes' {
+        Mock Invoke-PowerCfgHC {
+            '    Current AC Power Setting Index: 0x0000001e'
+            '    Current DC Power Setting Index: 0x0000005a'
+        } -ParameterFilter {
+            $Arguments[0] -eq '/query' -and $Arguments[3] -eq 'VIDEOIDLE'
+        }
+        $importParams.Data = [pscustomobject]@{
+            MonitorTimeoutMinutes = [pscustomobject]@{ AC = 1; DC = 2 }
+        }
+
+        $result = & $scriptPath @importParams
+
+        $result.Errors | Should -BeNullOrEmpty
+        Should -Invoke Invoke-PowerCfgHC -ParameterFilter {
+            ($Arguments -join ' ') -eq
+            '/setacvalueindex SCHEME_CURRENT SUB_VIDEO VIDEOIDLE 60'
+        } -Times 1 -Exactly
+        Should -Invoke Invoke-PowerCfgHC -ParameterFilter {
+            ($Arguments -join ' ') -eq
+            '/setdcvalueindex SCHEME_CURRENT SUB_VIDEO VIDEOIDLE 120'
+        } -Times 1 -Exactly
+        $result.Messages | Should -Be @(
+            'Changed turn off display on AC power from 30 seconds to 1 minutes'
+            'Changed turn off display on DC power from 1.5 to 2 minutes'
+        )
+    }
     It 'does not change the active plan when the requested plan cannot be activated' {
         $importParams.Data = [pscustomobject]@{
             ActivePlan            = 'PowerSaver'

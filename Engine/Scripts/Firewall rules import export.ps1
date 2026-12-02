@@ -11,6 +11,7 @@
     export reads rules, compared with the existing one and removed again;
     when that comparison is not possible the rule is replaced. Settings that
     are empty or missing from the configuration use the Windows defaults.
+    A rule without a Name is reported, as the next run could not find it.
     Each failed rule is reported in Errors and the remaining rules are still
     processed.
 .PARAMETER Action
@@ -131,7 +132,14 @@ Function Export-FirewallRulesHC {
                     $_.Action -like $Action
                 }
             }
-        )
+        ) | Where-Object {
+            # The active store also holds Group Policy rules: exporting them
+            # would turn them into local rules on restore
+            $PolicyStore -ne 'ActiveStore' -or
+            $null -eq $_.PolicyStoreSourceType -or
+            [string]$_.PolicyStoreSourceType -eq 'Local'
+        }
+        $firewallRules = @($firewallRules)
         #endregion
 
         #region Get the filters of all rules at once
@@ -177,12 +185,24 @@ Function Export-FirewallRulesHC {
         #endregion
 
         #region Create firewall rule details for export
-        # Known folders in program paths become environment variables
-        $sysPattern = "$($ENV:SystemRoot.Replace("\","\\"))\\"
-        $x86Folder = ${ENV:ProgramFiles(x86)}.Replace("\", "\\")
-        $x86Folder = $x86Folder.Replace("(", "\(").Replace(")", "\)")
-        $x86Pattern = "$x86Folder\\"
-        $pfPattern = "$($ENV:ProgramFiles.Replace("\","\\"))\\"
+        # Known folders in program paths become environment variables; the
+        # folder must be the start of the path, and is absent on 32-bit
+        # Windows for ProgramFiles(x86)
+        $knownFolders = foreach ($folder in @(
+                @{ Path = $ENV:SystemRoot; Variable = '%SystemRoot%\' }
+                @{
+                    Path     = ${ENV:ProgramFiles(x86)}
+                    Variable = '%ProgramFiles(x86)%\'
+                }
+                @{ Path = $ENV:ProgramFiles; Variable = '%ProgramFiles%\' }
+            )) {
+            if ($folder.Path) {
+                @{
+                    Pattern  = '^' + [regex]::Escape($folder.Path) + '\\'
+                    Variable = $folder.Variable
+                }
+            }
+        }
         $ruleNumber = 0
 
         $firewallRuleSet = ForEach ($rule In $firewallRules) {
@@ -239,9 +259,10 @@ Function Export-FirewallRulesHC {
                 $SecurityFilter = $filters.Security[$id]
 
                 $prog = $ApplicationFilter.Program
-                $prog = $prog -Replace $sysPattern, "%SystemRoot%\"
-                $prog = $prog -Replace $x86Pattern, "%ProgramFiles(x86)%\"
-                $prog = $prog -Replace $pfPattern, "%ProgramFiles%\"
+                foreach ($knownFolder in $knownFolders) {
+                    $replacement = $knownFolder.Pattern, $knownFolder.Variable
+                    $prog = $prog -Replace $replacement
+                }
 
                 [Ordered]@{
                     Name                = $rule.Name
@@ -326,11 +347,17 @@ Function Import-FirewallRulesHC {
 
     Function ConvertTo-StringArrayHC {
         Param (
-            [String]$List,
+            $List,
             [String]$DefaultValue = 'Any'
         )
-        if (![String]::IsNullOrEmpty($List)) {
-            return ($List -split ',')
+        # A comma separated string, or a list of such strings
+        $items = @(
+            @($List) | Where-Object { $null -ne $_ } |
+            ForEach-Object { [String]$_ -split ',' } |
+            Where-Object { $_ -ne '' }
+        )
+        if ($items.Count) {
+            return $items
         }
         else {
             return $DefaultValue
@@ -439,6 +466,12 @@ Function Import-FirewallRulesHC {
                     "Create firewall rule '$($rule.DisplayName)' " +
                     "'($($rule.Name))'"
                 )
+                $newRuleCreated = $false
+                # Windows would give the rule a new name on every run, so
+                # each run would add the rule again
+                if ([string]::IsNullOrWhiteSpace($rule.Name)) {
+                    throw 'the rule has no Name, so it cannot be found again'
+                }
 
                 #region Move an existing rule aside, so it can be restored
                 $backupName = $null

@@ -90,6 +90,30 @@ Describe 'Network profile restoration' {
             $InterfaceIndex -eq 1
         } -Times 1 -Exactly
     }
+    It 'skips the DomainAuthenticated category with a message' {
+        $data[0].Change.NetworkCategory = 'DomainAuthenticated'
+
+        $importParams = @{
+            Action     = 'Import'
+            Data       = $data
+            RootFolder = $TestDrive
+        }
+        $result = . $scriptPath @importParams
+
+        $result.Errors.Count | Should -Be 0
+        Should -Invoke Set-NetConnectionProfile -Times 0 -Exactly
+        $result.Messages -join ';' | Should -Match 'DomainAuthenticated'
+    }
+    It 'does not overwrite the automatic $PROFILE variable' {
+        $importParams = @{
+            Action     = 'Import'
+            Data       = $data
+            RootFolder = $TestDrive
+        }
+        $null = . $scriptPath @importParams
+
+        $PROFILE | Should -BeOfType [string]
+    }
     It 'does not reapply an already correct category' {
         $data[0].Change.NetworkCategory = 'Public'
 
@@ -842,6 +866,37 @@ Describe 'Finding the card and IPv4 settings' {
         )
         Should -Invoke Rename-NetAdapter -Times 1 -Exactly
     }
+    It 'accepts the text true for OnlyCard and ignores an empty OnlyCard' {
+        Mock Get-NetAdapter {
+            [pscustomobject]@{
+                Name                 = 'Ethernet 3'
+                InterfaceDescription = 'Realtek PCIe GbE'
+                InterfaceIndex       = 7
+                HardwareInterface    = $true
+            }
+        }
+        $data = @(
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{ OnlyCard = 'true' }
+                Change = [pscustomobject]@{ NewName = 'LAN' }
+            }
+            [pscustomobject]@{
+                FindBy = [pscustomobject]@{
+                    OnlyCard = ''
+                    Name     = 'Ethernet 3'
+                }
+                Change = [pscustomobject]@{}
+            }
+        )
+
+        $result = . $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count |
+            Should -Be 0 -Because ($result.Errors -join '; ')
+        Should -Invoke Rename-NetAdapter -Times 1 -Exactly -ParameterFilter {
+            $InputObject.Name -eq 'Ethernet 3' -and $NewName -eq 'LAN'
+        }
+    }
     It ('finds the only Wi-Fi or wired card of a laptop, never counting ' +
         'Bluetooth or VPN adapters') {
         Mock Get-NetAdapter {
@@ -1362,6 +1417,19 @@ Describe 'Finding the card and IPv4 settings' {
         $wifi.NetworkCategory | Should -BeOfType [string]
         $wifi.NetworkCategory | Should -Be ''
     }
+    It 'does not export the DomainAuthenticated category' {
+        Mock Get-NetConnectionProfile {
+            [pscustomobject]@{
+                InterfaceAlias  = 'Ethernet'
+                InterfaceIndex  = 7
+                NetworkCategory = 'DomainAuthenticated'
+            }
+        }
+
+        $result = . $scriptPath -Action Export -RootFolder $TestDrive
+
+        @($result.Data.Change)[0].NetworkCategory | Should -Be ''
+    }
 }
 
 Describe 'DNS registration, NetBIOS and IPv6' {
@@ -1455,6 +1523,27 @@ Describe 'DNS registration, NetBIOS and IPv6' {
         $result.Messages | Should -Be @(
             "Network card 'LAN' is already correct"
         )
+    }
+    It 'matches the description literally when reading and changing IPv6' {
+        Mock Get-NetAdapter {
+            [pscustomobject]@{
+                Name                 = 'LAN'
+                InterfaceDescription = '[v]mxnet3 Ethernet *?'
+                InterfaceIndex       = 7
+            }
+        }
+        $expected = '`[v`]mxnet3 Ethernet `*`?'
+
+        $null = . $scriptPath -Action Export -RootFolder $TestDrive
+        $result = . $scriptPath @importParams
+
+        $result.Errors.Count | Should -Be 0 -Because ($result.Errors -join '; ')
+        Should -Invoke Get-NetAdapterBinding -Times 2 -Exactly -ParameterFilter {
+            $InterfaceDescription -eq $expected
+        }
+        Should -Invoke Disable-NetAdapterBinding -Times 1 -Exactly -ParameterFilter {
+            $InterfaceDescription -eq $expected
+        }
     }
     It 'exports DNS registration, NetBIOS and IPv6' {
         Mock Get-NetBiosSettingHC { 'Disabled' }
@@ -1651,6 +1740,20 @@ Describe 'Keeping the old IPv4 settings when a change fails' {
             Should -BeLike '*the previous IPv4 settings were restored'
         $fakeCard.Addresses.IPAddress | Should -Be @('10.20.67.2')
         $fakeCard.Gateways | Should -Be @('10.20.67.254')
+    }
+    It 'keeps the on-link default route of the card when restoring' {
+        $fakeCard.Gateways = @('0.0.0.0')
+        # The route outlives the failed change, as it can on Windows
+        Mock Remove-NetRoute {}
+
+        $result = . $scriptPath -Action Import -Data $fakeData -RootFolder $TestDrive
+
+        $result.Errors[0] |
+            Should -BeLike '*the previous IPv4 settings were restored'
+        Should -Invoke Remove-NetRoute -Times 0 -Exactly -ParameterFilter {
+            $NextHop -eq '0.0.0.0'
+        }
+        $fakeCard.Gateways | Should -Be @('0.0.0.0')
     }
     It 'turns DHCP on again when the new static address of a DHCP card fails' {
         $fakeCard.Dhcp = 'Enabled'

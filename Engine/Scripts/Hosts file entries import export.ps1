@@ -90,6 +90,19 @@ function ConvertTo-HostsLineHC {
     $line
 }
 
+function Get-HostsAddressKeyHC {
+    # IPv6 can be written in several ways ('::1', '0:0:0:0:0:0:0:1'): compare
+    # the normalised form
+    param([string]$Address)
+
+    $parsed = $null
+    if ([Net.IPAddress]::TryParse($Address, [ref]$parsed)) {
+        return $parsed.ToString()
+    }
+
+    $Address
+}
+
 function Get-HostsFileEncodingHC {
     # The encoding the hosts file has now, so it is written back the same
     # way: a byte order mark decides, then valid UTF-8 without one, otherwise
@@ -231,7 +244,10 @@ if ($Action -eq 'Export') {
 
             if ($exportedNames.ContainsKey($name.ToLowerInvariant())) {
                 $first = $exportedNames[$name.ToLowerInvariant()]
-                if ($first -ne $entry.IPAddress) {
+                if (
+                    (Get-HostsAddressKeyHC $first) -ne
+                    (Get-HostsAddressKeyHC $entry.IPAddress)
+                ) {
                     $messages.Add(
                         "Host name '$name' also points to " +
                         "$($entry.IPAddress); only $first was exported"
@@ -242,21 +258,23 @@ if ($Action -eq 'Export') {
 
             $exportedNames[$name.ToLowerInvariant()] = $entry.IPAddress
 
-            if (-not $byAddress.Contains($entry.IPAddress)) {
-                $byAddress[$entry.IPAddress] = (
-                    [System.Collections.Generic.List[string]]::new()
-                )
+            $addressKey = Get-HostsAddressKeyHC $entry.IPAddress
+            if (-not $byAddress.Contains($addressKey)) {
+                $byAddress[$addressKey] = @{
+                    IPAddress = $entry.IPAddress
+                    Hostnames = [System.Collections.Generic.List[string]]::new()
+                }
             }
 
-            $byAddress[$entry.IPAddress].Add($name)
+            $byAddress[$addressKey].Hostnames.Add($name)
         }
     }
 
     $exportData = @(
-        foreach ($address in $byAddress.Keys) {
+        foreach ($address in $byAddress.Values) {
             [ordered]@{
-                IPAddress = $address
-                Hostnames = @($byAddress[$address])
+                IPAddress = $address.IPAddress
+                Hostnames = @($address.Hostnames)
             }
         }
     )
@@ -272,7 +290,14 @@ else {
     $changed = $false
 
     foreach ($item in @($Data | Where-Object { $null -ne $_ })) {
-        $names = @($item.Hostnames | Where-Object { $_ })
+        $seenNames = [System.Collections.Generic.HashSet[string]]::new(
+            [StringComparer]::OrdinalIgnoreCase
+        )
+        $names = @(
+            $item.Hostnames | Where-Object { $_ } |
+            Where-Object { $seenNames.Add([string]$_) }
+        )
+        $itemAddress = Get-HostsAddressKeyHC ([string]$item.IPAddress)
         $isRemove = $item.Action -eq 'Remove'
         $label = if ($isRemove) {
             "host name(s) '$($names -join "', '")'"
@@ -321,7 +346,8 @@ else {
 
                     if (
                         -not $isRemove -and
-                        $entry.IPAddress -eq $item.IPAddress
+                        (Get-HostsAddressKeyHC $entry.IPAddress) -eq
+                        $itemAddress
                     ) {
                         $found = $true
                         continue

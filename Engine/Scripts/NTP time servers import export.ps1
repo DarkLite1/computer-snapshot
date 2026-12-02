@@ -9,6 +9,9 @@
     are checked; a failing command is never reported as a success. Reliable
     true announces the computer as a time source for others (domain
     controllers and dedicated time servers); anything else keeps it off.
+    Time server names must be host names or IP addresses, optionally
+    followed by ',flags' such as ',0x9'; an invalid name is reported before
+    anything is changed.
 .PARAMETER Action
     Export captures data in memory. Import applies Data to Windows.
 .PARAMETER Data
@@ -74,6 +77,23 @@ Function Get-TimeServerHC {
         Reliable   = $null -ne $announceFlags -and
             (([int]$announceFlags -band 4) -ne 0)
     }
+}
+
+Function Test-TimeServerNameHC {
+    # A host name or IP address, with optional ',flags' such as 'pool,0x9'.
+    # Spaces and quotes would split or break the /manualpeerlist argument.
+    param($Value)
+
+    if ($Value -isnot [string]) { return $false }
+    $parts = $Value -split ',', 2
+    $address = $null
+    $flags = '\A(?:0x[0-9A-Fa-f]{1,2}|\d{1,3})\z'
+    (
+        (Test-HostNameHC $parts[0]) -or
+        ([Net.IPAddress]::TryParse($parts[0], [ref]$address) -and
+        $parts[0] -notmatch '%')
+    ) -and
+    ($parts.Count -eq 1 -or $parts[1] -match $flags)
 }
 
 Function Set-SynchronizeTimeWithServerHC {
@@ -154,6 +174,31 @@ else {
     # Only an explicit true announces this computer as a time source
     $reliable = $Data.Reliable -eq $true
     try {
+        # Check the names before anything is changed
+        $timeServerNames = @()
+        if (-not $Data.SyncTimeWithDomain) {
+            $timeServerNames = @(
+                $Data.TimeServerNames |
+                ForEach-Object { "$_".Trim() } |
+                Where-Object { $_ }
+            )
+            if (-not $timeServerNames.Count) {
+                throw (
+                    'no time server names are configured and ' +
+                    'SyncTimeWithDomain is not set'
+                )
+            }
+            foreach ($timeServerName in $timeServerNames) {
+                if (-not (Test-TimeServerNameHC $timeServerName)) {
+                    throw (
+                        "'$timeServerName' is not a valid time server name; " +
+                        "use a host name or IP address, optionally followed " +
+                        "by ',flags' such as ',0x9'"
+                    )
+                }
+            }
+        }
+
         # w32tm /config /update needs a running service, and on a PC outside
         # a domain it is often stopped until something triggers it
         $step = 'start the time service'
@@ -174,17 +219,6 @@ else {
             }
         }
         else {
-            $timeServerNames = @(
-                $Data.TimeServerNames |
-                ForEach-Object { "$_".Trim() } |
-                Where-Object { $_ }
-            )
-            if (-not $timeServerNames.Count) {
-                throw (
-                    'no time server names are configured and ' +
-                    'SyncTimeWithDomain is not set'
-                )
-            }
             Write-Verbose "Sync time with servers '$timeServerNames'"
             Set-SynchronizeTimeWithServerHC -ComputerName $timeServerNames `
                 -Reliable $reliable

@@ -309,6 +309,36 @@ Describe 'Firewall rules import errors' {
         $result[0].Messages |
             Should -Be @("Created firewall rule 'Fresh' (Fresh)")
     }
+    It 'joins a list of ports and reports a rule without a Name' {
+        $data = @(
+            [pscustomobject]@{
+                Name        = 'Web'
+                DisplayName = 'Web'
+                Direction   = 'Inbound'
+                Protocol    = 'TCP'
+                LocalPort   = @('80', '443,8080')
+            }
+            [pscustomobject]@{
+                Name        = ''
+                DisplayName = 'Nameless'
+                Direction   = 'Inbound'
+            }
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        Should -Invoke New-NetFirewallRule -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'Web' -and
+            ($LocalPort -join '|') -eq '80|443|8080'
+        }
+        Should -Invoke New-NetFirewallRule -Times 1 -Exactly
+        $result[0].Errors | Should -Be @(
+            ("Failed to create firewall rule 'Nameless' (): " +
+                'the rule has no Name, so it cannot be found again')
+        )
+    }
 }
 
 Describe 'Firewall rules export' {
@@ -424,6 +454,95 @@ Describe 'Firewall rules export' {
             -ParameterFilter { $AssociatedNetFirewallRule }
         Should -Invoke Get-NetFirewallAddressFilter -Times 0 -Exactly `
             -ParameterFilter { $AssociatedNetFirewallRule }
+    }
+    It 'only replaces known folders at the start of a program path' {
+        $programs = @(
+            "${env:ProgramFiles(x86)}\App\a.exe"
+            "\\?\$env:ProgramFiles\App\b.exe"
+            "$env:SystemRoot\System32\c.exe"
+        )
+        Mock Get-NetFirewallApplicationFilter {
+            foreach ($id in @('{A}', '{B}', '{C}')) {
+                [pscustomobject]@{
+                    InstanceID = $id
+                    Program    = $programs[@('{A}', '{B}', '{C}').IndexOf($id)]
+                }
+            }
+        }
+
+        $result = & $scriptPath -Action Export -RootFolder $TestDrive
+
+        @($result.Data.Program) | Should -Be @(
+            '%ProgramFiles(x86)%\App\a.exe'
+            $programs[1]
+        )
+    }
+    It 'exports on Windows without a Program Files (x86) folder' {
+        $x86 = ${env:ProgramFiles(x86)}
+        try {
+            [Environment]::SetEnvironmentVariable(
+                'ProgramFiles(x86)', $null, 'Process'
+            )
+
+            $result = & $scriptPath -Action Export -RootFolder $TestDrive
+        }
+        finally {
+            [Environment]::SetEnvironmentVariable(
+                'ProgramFiles(x86)', $x86, 'Process'
+            )
+        }
+
+        $result.Errors.Count | Should -Be 1
+        @($result.Data.Name) | Should -Be @('{A}', '{B}')
+        $result.Data[0].Program | Should -Be '%ProgramFiles%\App\app.exe'
+    }
+    It 'does not export Group Policy rules as local rules' {
+        Mock Get-NetFirewallRule {
+            foreach ($id in 'Local-1', 'GroupPolicy-2', 'Local-3') {
+                $source = $id -replace '-.*'
+                $ruleParams = @{
+                    ClassName  = 'TestFirewallRule'
+                    Namespace  = 'root/standardcimv2'
+                    ClientOnly = $true
+                    Property   = @{
+                        Name                  = $id
+                        InstanceID            = $id
+                        DisplayName           = "Rule $id"
+                        Direction             = 'Inbound'
+                        Enabled               = 'True'
+                        Action                = 'Allow'
+                        Profile               = 'Any'
+                        PolicyStoreSourceType = $source
+                    }
+                }
+                $rule = New-CimInstance @ruleParams
+                $rule.PSObject.TypeNames.Insert(0, (
+                        'Microsoft.Management.Infrastructure.CimInstance#' +
+                        'root/standardcimv2/MSFT_NetFirewallRule'
+                    ))
+                $rule
+            }
+        }
+        foreach ($type in $filterTypes) {
+            Mock "Get-NetFirewall${type}Filter" {
+                foreach ($id in @('Local-1', 'GroupPolicy-2', 'Local-3')) {
+                    [pscustomobject]@{
+                        InstanceID = $id
+                        Protocol   = 'TCP'
+                    }
+                }
+            }
+        }
+        Mock Get-NetFirewallPortFilter {
+            foreach ($id in @('Local-1', 'GroupPolicy-2', 'Local-3')) {
+                [pscustomobject]@{ InstanceID = $id; Protocol = 'TCP' }
+            }
+        } -ParameterFilter { $All }
+
+        $result = & $scriptPath -Action Export -RootFolder $TestDrive
+
+        $result.Errors | Should -BeNullOrEmpty
+        @($result.Data.Name) | Should -Be @('Local-1', 'Local-3')
     }
     It 'shows the progress of the rules under the progress of the section' {
         $null = & $scriptPath -Action Export -RootFolder $TestDrive

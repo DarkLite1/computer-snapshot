@@ -240,17 +240,24 @@ function Find-CardHC {
     param($FindBy)
     $hasDescription = -not [string]::IsNullOrWhiteSpace($FindBy.Description)
     $hasName = -not [string]::IsNullOrWhiteSpace($FindBy.Name)
-    $onlyCard = $null -ne $FindBy.OnlyCard -and $FindBy.OnlyCard -ne $false
+    $onlyCardValue = $FindBy.OnlyCard
+    if ($onlyCardValue -is [string]) {
+        # 'true' means the same as true; an empty string means no OnlyCard
+        $onlyCardValue = $onlyCardValue.Trim()
+        if ($onlyCardValue -eq 'true') { $onlyCardValue = $true }
+        elseif ($onlyCardValue -in '', 'false') { $onlyCardValue = $false }
+    }
+    $onlyCard = $null -ne $onlyCardValue -and $onlyCardValue -ne $false
     $ways = @($hasDescription, $hasName, $onlyCard) -eq $true
     if ($ways.Count -gt 1) {
         throw 'FindBy has more than one of Description, Name and OnlyCard'
     }
     if ($onlyCard) {
-        $kind = if ($FindBy.OnlyCard -is [bool]) {
+        $kind = if ($onlyCardValue -is [bool]) {
             'Any'
         }
         else {
-            [string]$FindBy.OnlyCard
+            [string]$onlyCardValue
         }
         if ($kind -notin @('Any', 'WiFi', 'Wired', 'Mobile')) {
             throw (
@@ -462,17 +469,13 @@ function Restore-IPv4StateHC {
                 $fresh.Addresses |
                 ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }
             )
-            $now.Gateways = @(
-                $fresh.Routes | ForEach-Object { [string]$_.NextHop }
-            )
+            $now.Gateways = @(Get-IPv4GatewayHC -State $fresh)
         }
         $now.Addresses = @(
             $current.Addresses |
             ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }
         )
-        $now.Gateways = @(
-            $current.Routes | ForEach-Object { [string]$_.NextHop }
-        )
+        $now.Gateways = @(Get-IPv4GatewayHC -State $current)
         foreach ($address in @($current.Addresses)) {
             if ($oldAddresses -notcontains
                 "$($address.IPAddress)/$($address.PrefixLength)"
@@ -868,8 +871,13 @@ if ($Action -eq 'Export') {
         # The category is an enum; a card without a connection profile,
         # such as a disconnected one, has none and exports '' (unchanged)
         $networkCategory = ''
+        # DomainAuthenticated is set by Windows and cannot be set back
         foreach ($connectionProfile in @($profilesByIndex[$index])) {
-            if ($null -ne $connectionProfile.NetworkCategory) {
+            if (
+                $null -ne $connectionProfile.NetworkCategory -and
+                [string]$connectionProfile.NetworkCategory -ne
+                'DomainAuthenticated'
+            ) {
                 $networkCategory = [String]$connectionProfile.NetworkCategory
                 break
             }
@@ -913,8 +921,11 @@ if ($Action -eq 'Export') {
             }
         }
         $change.NetBios = Get-NetBiosSettingHC -Adapter $adapter
+        # The parameter is a wildcard pattern: [ ] * ? must match literally
         $bindingParams = @{
-            InterfaceDescription = $adapter.InterfaceDescription
+            InterfaceDescription = (
+                [WildcardPattern]::Escape($adapter.InterfaceDescription)
+            )
             ComponentID          = 'ms_tcpip6'
             ErrorAction          = 'SilentlyContinue'
         }
@@ -950,7 +961,7 @@ else {
         elseif ($card.FindBy.Name) {
             "'$($card.FindBy.Name)'"
         }
-        elseif ($card.FindBy.OnlyCard -is [bool] -and $card.FindBy.OnlyCard) {
+        elseif ($card.FindBy.OnlyCard -eq $true) {
             '(the only physical card)'
         }
         elseif ($card.FindBy.OnlyCard) {
@@ -1042,7 +1053,20 @@ else {
             #endregion
 
             #region Set network category
-            if ($change.NetworkCategory) {
+            if ($change.NetworkCategory -eq 'DomainAuthenticated') {
+                # Only Windows sets this category, Set-NetConnectionProfile
+                # refuses it
+                Write-Verbose (
+                    "Network card $($label): skip network category " +
+                    'DomainAuthenticated'
+                )
+                $messages.Add(
+                    "Network card ${label}: the network category " +
+                    "'DomainAuthenticated' cannot be set and was skipped"
+                )
+                $changes++
+            }
+            elseif ($change.NetworkCategory) {
                 $adapterProfiles = @(
                     $profilesByIndex[[int]$adapter.InterfaceIndex] |
                     Where-Object { $_ }
@@ -1066,19 +1090,19 @@ else {
                         $_.NetworkCategory -ne $change.NetworkCategory
                     }
                 )
-                foreach ($profile in $profilesToChange) {
+                foreach ($categoryProfile in $profilesToChange) {
                     Write-Verbose (
                         "Network card $($label): set network category"
                     )
                     $profileParams = @{
-                        InterfaceIndex  = $profile.InterfaceIndex
+                        InterfaceIndex  = $categoryProfile.InterfaceIndex
                         NetworkCategory = $change.NetworkCategory
                     }
                     Set-NetConnectionProfile @profileParams
                     $messages.Add(
                         'Changed network category of network card ' +
-                        "$label from '$($profile.NetworkCategory)' to " +
-                        "'$($change.NetworkCategory)'"
+                        "$label from '$($categoryProfile.NetworkCategory)' " +
+                        "to '$($change.NetworkCategory)'"
                     )
                     $changes++
                 }
@@ -1121,7 +1145,9 @@ else {
             #region Enable or disable IPv6
             if ($null -ne $change.IPv6Enabled) {
                 $bindingParams = @{
-                    InterfaceDescription = $adapter.InterfaceDescription
+                    InterfaceDescription = (
+                        [WildcardPattern]::Escape($adapter.InterfaceDescription)
+                    )
                     ComponentID          = 'ms_tcpip6'
                 }
                 $binding = Get-NetAdapterBinding @bindingParams

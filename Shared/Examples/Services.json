@@ -15,5 +15,10 @@
     "Name": "W32Time",
     "StartupType": "Automatic",
     "Status": "Running"
+  },
+  {
+    "Comment": "Starts only when something asks for it; the service keeps running or stopped as it is now.",
+    "Name": "RemoteRegistry",
+    "StartupType": "Manual"
   }
 ]

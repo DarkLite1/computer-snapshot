@@ -72,14 +72,14 @@
       "UserPassword": "{{password:Password of 'bob', only needed when bob has no profile yet}}",
       "RegistryKeys": [
         {
-          "Comment": "Hide task bar; HKCU is the registry of bob.",
+          "Comment": "Hide inactive icons in the notification area; HKCU is the registry of bob.",
           "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer",
           "Name": "EnableAutoTray",
           "Type": "DWord",
           "Value": "00000001"
         },
         {
-          "Comment": "Disable Ctrl+Alt+Del",
+          "Comment": "Disable Task Manager, also when bob presses Ctrl+Alt+Del.",
           "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
           "Name": "DisableTaskMgr",
           "Type": "DWord",

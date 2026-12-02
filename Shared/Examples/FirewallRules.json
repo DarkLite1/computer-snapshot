@@ -9,5 +9,39 @@
     "Protocol": "TCP",
     "LocalPort": "443",
     "Comment": "Export existing rules for complete settings. Enable only required rules."
+  },
+  {
+    "Comment": "A port range, only from two subnets. Use a comma-separated text for several ports or addresses; LocalSubnet, Any and an address range such as 10.20.60.10-10.20.60.20 also work.",
+    "Name": "Example-App-In-TCP",
+    "DisplayName": "Example app (TCP-In)",
+    "Direction": "Inbound",
+    "Action": "Allow",
+    "Enabled": true,
+    "Profile": "Domain,Private",
+    "Protocol": "TCP",
+    "LocalPort": "8080-8090",
+    "RemoteAddress": "10.20.60.0/24,10.20.61.0/24"
+  },
+  {
+    "Comment": "Allow ping (ICMPv4 echo request) from the local subnet.",
+    "Name": "Example-Ping-In",
+    "DisplayName": "Example ping (ICMPv4-In)",
+    "Direction": "Inbound",
+    "Action": "Allow",
+    "Enabled": true,
+    "Profile": "Domain,Private",
+    "Protocol": "ICMPv4",
+    "IcmpType": "8",
+    "RemoteAddress": "LocalSubnet"
+  },
+  {
+    "Comment": "Block one program from connecting out, on every network.",
+    "Name": "Example-Block-App-Out",
+    "DisplayName": "Block example app (Out)",
+    "Direction": "Outbound",
+    "Action": "Block",
+    "Enabled": true,
+    "Profile": "Any",
+    "Program": "%ProgramFiles%\\Example Vendor\\app.exe"
   }
 ]

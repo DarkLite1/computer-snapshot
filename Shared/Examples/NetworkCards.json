@@ -66,5 +66,25 @@
         "DNSServers": ["10.75.38.23", "10.75.38.22"]
       }
     }
+  },
+  {
+    "Comment": "A PC with a single network card, whatever it is: a static address without a default gateway or DNS servers, as on an isolated machine network. The restore asks for the address.",
+    "FindBy": { "OnlyCard": true },
+    "Change": {
+      "NewName": "LAN MACHINE NETWORK",
+      "IPSettings": {
+        "IPAddress": "{{ipv4:IP address on the machine network}}",
+        "PrefixLength": 24
+      }
+    }
+  },
+  {
+    "Comment": "The Wi-Fi card of a laptop: treated as a public network, with an automatic address.",
+    "FindBy": { "OnlyCard": "WiFi" },
+    "Change": {
+      "NewName": "WIFI",
+      "NetworkCategory": "Public",
+      "IPSettings": { "Dhcp": true }
+    }
   }
 ]

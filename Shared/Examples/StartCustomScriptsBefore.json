@@ -4,5 +4,14 @@
     "Path": "Files\\Set power settings.ps1",
     "Arguments": {},
     "SuccessExitCodes": [0, "{{number:Extra exit code that means success, such as 1}}"]
+  },
+  {
+    "Comment": "Arguments are the named parameters of the script: a text, or a list for a parameter that takes several values. TimeoutMinutes stops the script after 10 minutes instead of the default 60. Checks the disks and mails a report only when one is failing.",
+    "Path": "Files\\Monitor SSD.ps1",
+    "Arguments": {
+      "SmtpServer": "{{input:SMTP server for the disk health mail}}",
+      "MailTo": ["helpdesk@contoso.com", "it@contoso.com"]
+    },
+    "TimeoutMinutes": 10
   }
 ]

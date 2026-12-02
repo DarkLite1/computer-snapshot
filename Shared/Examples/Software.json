@@ -13,6 +13,12 @@
       "UninstallCommand": "\"C:\\Program Files\\Example Old Agent\\uninstall.exe\" /quiet",
       "SuccessExitCodes": [0, 1],
       "Comment": "UninstallCommand replaces the uninstall command in the registry."
+    },
+    {
+      "DisplayName": "Example Suite*",
+      "AllowMultiple": true,
+      "TimeoutMinutes": 30,
+      "Comment": "More than 5 matching applications are refused unless AllowMultiple is true; each uninstaller may run 30 minutes instead of 15."
     }
   ],
   "Install": [
@@ -42,6 +48,13 @@
     {
       "ExecutablePath": "Software\\cscript.exe",
       "Arguments": "DELL_COMMANDUPDATE_4.2.1_EN_X86_R02417\\_Install_Silent.vbs"
+    },
+    {
+      "ExecutablePath": "Software\\Example Vendor Tool 2.1.msi",
+      "Arguments": "/qn /norestart",
+      "TimeoutMinutes": 30,
+      "WaitForAllProcesses": true,
+      "Comment": "An .msi file is installed with msiexec /i, so Arguments only hold the options. The installer may run 30 minutes instead of 15, and every process it starts must finish too."
     }
   ],
   "Comment": "Place installers in Software. Review uninstall names and installation arguments."

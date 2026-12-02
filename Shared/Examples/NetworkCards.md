@@ -45,12 +45,16 @@ The first entry has a static address, the second a fully automatic card (address
 
 `Change` can hold, applied in this order; anything left out stays as it is:
 
-| `Change`          | Does                                                                     |
-| ----------------- | ------------------------------------------------------------------------ |
-| `NewName`         | renames the card                                                         |
-| `DnsSuffix`       | sets the connection-specific DNS suffix; an empty string clears it        |
-| `NetworkCategory` | sets the network profile, such as `Private` or `Public`                  |
-| `IPSettings`      | sets the IPv4 address, gateway and DNS servers, see below                |
+| `Change`                      | Does                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------ |
+| `NewName`                     | renames the card                                                         |
+| `DnsSuffix`                   | sets the connection-specific DNS suffix; an empty string clears it        |
+| `RegisterInDns`               | `true` or `false`: register the addresses of the card in DNS             |
+| `UseDnsSuffixWhenRegistering` | `true` or `false`: use the DNS suffix of the card when registering       |
+| `NetworkCategory`             | sets the network profile, such as `Private` or `Public`                  |
+| `IPSettings`                  | sets the IPv4 address, gateway and DNS servers, see below                |
+| `NetBios`                     | NetBIOS over TCP/IP: `Default` (from DHCP), `Enabled` or `Disabled`      |
+| `IPv6Enabled`                 | `true` or `false`: turns IPv6 on or off for the card                     |
 
 - A static address needs `IPAddress` and `PrefixLength`. It turns DHCP off and replaces all IPv4 addresses and the default gateway of the card. `DefaultGateway` is optional and must be in the same subnet.
 - `{ "Dhcp": true }` makes the card fully automatic: the address comes from DHCP, static addresses and the gateway are removed, and so are hand-set DNS servers, also on a card that already uses DHCP. To keep the address automatic but use fixed DNS servers, add `DNSServers`, for example `{ "Dhcp": true, "DNSServers": ["10.75.38.23", "10.75.38.22"] }`.

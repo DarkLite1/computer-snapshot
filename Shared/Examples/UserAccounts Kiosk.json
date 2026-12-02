@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "Comment": "The kiosk account that signs in automatically; see 'RegistryKeys Auto Logon.json'. The password is asked for during the restore.",
+    "Name": "kiosk",
+    "FullName": "Kiosk",
+    "Description": "Signs in automatically",
+    "Enabled": true,
+    "PasswordExpires": null,
+    "UserMayChangePassword": false,
+    "Password": "{{password:Password of the kiosk account, stored in plain text for auto logon}}"
+  }
+]

@@ -55,5 +55,21 @@
     ],
     "ConcurrentUserLimit": "{{number:Maximum number of users of the Scans share, 0 for no limit}}",
     "Comment": "Without NTFS, the permissions of the folder itself are left unchanged. {{number:...}} asks for the user limit at restore time."
+  },
+  {
+    "Name": "Backup$",
+    "Path": "D:\\Backup",
+    "Description": "Backups, hidden from the network browser",
+    "CachingMode": "None",
+    "FolderEnumerationMode": "AccessBased",
+    "EncryptData": true,
+    "Access": [
+      {
+        "AccountName": "BUILTIN\\Administrators",
+        "AccessControlType": "Allow",
+        "AccessRight": "Full"
+      }
+    ],
+    "Comment": "A name ending in $ is a hidden share. AccessBased shows users only the folders they may open, EncryptData encrypts the traffic and CachingMode None stops offline copies."
   }
 ]

@@ -14,5 +14,10 @@
     "From": "Files\\Start terminal.ps1",
     "To": "C:\\HC\\Start terminal.ps1",
     "FillPlaceholders": true
+  },
+  {
+    "Comment": "A folder: its contents, including subfolders and hidden files, are copied into the destination folder. Existing files are overwritten.",
+    "From": "Files\\Tools",
+    "To": "C:\\HC\\Tools"
   }
 ]

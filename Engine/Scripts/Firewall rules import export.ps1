@@ -11,6 +11,7 @@
     export reads rules, compared with the existing one and removed again;
     when that comparison is not possible the rule is replaced. Settings that
     are empty or missing from the configuration use the Windows defaults.
+    A rule without a Name is reported, as the next run could not find it.
     Each failed rule is reported in Errors and the remaining rules are still
     processed.
 .PARAMETER Action
@@ -346,11 +347,17 @@ Function Import-FirewallRulesHC {
 
     Function ConvertTo-StringArrayHC {
         Param (
-            [String]$List,
+            $List,
             [String]$DefaultValue = 'Any'
         )
-        if (![String]::IsNullOrEmpty($List)) {
-            return ($List -split ',')
+        # A comma separated string, or a list of such strings
+        $items = @(
+            @($List) | Where-Object { $null -ne $_ } |
+            ForEach-Object { [String]$_ -split ',' } |
+            Where-Object { $_ -ne '' }
+        )
+        if ($items.Count) {
+            return $items
         }
         else {
             return $DefaultValue
@@ -459,6 +466,12 @@ Function Import-FirewallRulesHC {
                     "Create firewall rule '$($rule.DisplayName)' " +
                     "'($($rule.Name))'"
                 )
+                $newRuleCreated = $false
+                # Windows would give the rule a new name on every run, so
+                # each run would add the rule again
+                if ([string]::IsNullOrWhiteSpace($rule.Name)) {
+                    throw 'the rule has no Name, so it cannot be found again'
+                }
 
                 #region Move an existing rule aside, so it can be restored
                 $backupName = $null

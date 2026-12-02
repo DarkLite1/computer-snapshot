@@ -309,6 +309,36 @@ Describe 'Firewall rules import errors' {
         $result[0].Messages |
             Should -Be @("Created firewall rule 'Fresh' (Fresh)")
     }
+    It 'joins a list of ports and reports a rule without a Name' {
+        $data = @(
+            [pscustomobject]@{
+                Name        = 'Web'
+                DisplayName = 'Web'
+                Direction   = 'Inbound'
+                Protocol    = 'TCP'
+                LocalPort   = @('80', '443,8080')
+            }
+            [pscustomobject]@{
+                Name        = ''
+                DisplayName = 'Nameless'
+                Direction   = 'Inbound'
+            }
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        Should -Invoke New-NetFirewallRule -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'Web' -and
+            ($LocalPort -join '|') -eq '80|443|8080'
+        }
+        Should -Invoke New-NetFirewallRule -Times 1 -Exactly
+        $result[0].Errors | Should -Be @(
+            ("Failed to create firewall rule 'Nameless' (): " +
+                'the rule has no Name, so it cannot be found again')
+        )
+    }
 }
 
 Describe 'Firewall rules export' {

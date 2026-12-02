@@ -89,7 +89,8 @@ Function Set-UserLanguageListHC {
     $json = ConvertTo-Json -InputObject @($Languages) -Depth 3 -Compress
     Invoke-LanguageCommandHC -Argument $json -ScriptBlock {
         param($Json)
-        $wanted = @($Json | ConvertFrom-Json)
+        # Windows PowerShell 5.1 passes a JSON array as one nested array
+        $wanted = @($Json | ConvertFrom-Json | ForEach-Object { $_ })
         $list = New-WinUserLanguageList -Language $wanted[0].LanguageTag
         foreach ($language in $wanted | Select-Object -Skip 1) {
             $list.Add($language.LanguageTag)

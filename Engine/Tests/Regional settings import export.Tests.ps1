@@ -224,3 +224,51 @@ Describe 'Regional settings import' {
         )
     }
 }
+
+Describe 'Regional settings language list' {
+    It 'applies every language in Windows PowerShell 5.1' {
+        $parsed = [System.Management.Automation.Language.Parser]::ParseFile(
+            "$PSScriptRoot\..\Scripts\Regional settings import export.ps1",
+            [ref]$null, [ref]$null
+        )
+        $functions = $parsed.FindAll({
+                $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                $args[0].Name -in 'Invoke-LanguageCommandHC', 'Set-UserLanguageListHC'
+            }, $true) | ForEach-Object { $_.Extent.Text }
+
+        $harness = @(
+            'Add-Type -TypeDefinition @"',
+            'public class FakeLang {',
+            '  public string LanguageTag;',
+            '  public System.Collections.Generic.List<string> InputMethodTips =',
+            '    new System.Collections.Generic.List<string>();',
+            '}',
+            'public class FakeList : System.Collections.Generic.List<FakeLang> {',
+            '  public void Add(string tag) {',
+            '    Add(new FakeLang { LanguageTag = tag });',
+            '  }',
+            '}',
+            '"@',
+            # Like the real cmdlet, -Language takes a single string
+            'function New-WinUserLanguageList {',
+            '  param($Language)',
+            '  if ($Language -isnot [string]) { throw "Language must be a string" }',
+            '  $list = New-Object FakeList',
+            '  $list.Add($Language)',
+            '  , $list',
+            '}',
+            'function Set-WinUserLanguageList { param($LanguageList, [switch]$Force) }',
+            ($functions -join "`r`n"),
+            '$languages = @(',
+            '  [pscustomobject]@{ LanguageTag = "nl-BE"; InputMethodTips = @("0813:0000080C") },',
+            '  [pscustomobject]@{ LanguageTag = "en-US"; InputMethodTips = @("0409:00000409") }',
+            ')',
+            '(Set-UserLanguageListHC -Languages $languages).LanguageTag -join ","'
+        ) -join "`r`n"
+        $file = Join-Path $TestDrive 'harness.ps1'
+        Set-Content -LiteralPath $file -Value $harness -Encoding UTF8
+
+        $output = powershell.exe -NoProfile -NonInteractive -File $file 2>&1
+        $output | Should -Be 'nl-BE,en-US'
+    }
+}

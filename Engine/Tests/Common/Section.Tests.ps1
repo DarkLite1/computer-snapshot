@@ -290,14 +290,27 @@ Describe 'Get-ExportTaskFolderHC' {
 Describe 'Resolve-RootPathHC' {
     It 'normalises a rooted path and resolves a relative one in the root' {
         $drive = [IO.Path]::GetPathRoot($TestDrive)
-        $currentDrive = [IO.Path]::GetPathRoot([Environment]::CurrentDirectory)
 
         Resolve-RootPathHC -Path "${drive}a\..\b" -RootFolder $TestDrive |
             Should -Be "${drive}b"
         Resolve-RootPathHC -Path '\foo\..\bar' -RootFolder $TestDrive |
-            Should -Be "${currentDrive}bar"
+            Should -Be "${drive}bar"
         Resolve-RootPathHC -Path 'a\..\b' -RootFolder $TestDrive |
             Should -Be (Join-Path $TestDrive 'b')
+    }
+    It 'resolves a path without a drive against the drive of the root folder' {
+        $root = '\\server\share\Root'
+
+        Resolve-RootPathHC -Path '\foo\..\bar' -RootFolder $root |
+            Should -Be '\\server\share\bar'
+        Resolve-RootPathHC -Path '/Configurations/PC1.json' -RootFolder $root |
+            Should -Be '\\server\share\Configurations\PC1.json'
+    }
+    It 'keeps a path with a drive or a UNC share as it is' {
+        Resolve-RootPathHC -Path 'D:\a\..\b' -RootFolder '\\server\share\Root' |
+            Should -Be 'D:\b'
+        Resolve-RootPathHC -Path '\\other\share\a' -RootFolder 'C:\Root' |
+            Should -Be '\\other\share\a'
     }
 }
 

@@ -308,6 +308,14 @@ function Resolve-RootPathHC {
     $expandedPath = [Environment]::ExpandEnvironmentVariables($Path)
 
     if ([IO.Path]::IsPathRooted($expandedPath)) {
+        # Without a drive, [IO.Path]::GetFullPath takes the drive of the process
+        # directory, which on Windows PowerShell 5.1 is not the PowerShell location
+        if ($expandedPath -match '^[\\/](?![\\/])') {
+            $rootDrive = [IO.Path]::GetPathRoot($RootFolder)
+            return [IO.Path]::GetFullPath(
+                (Join-Path $rootDrive $expandedPath.TrimStart('\', '/'))
+            )
+        }
         return [IO.Path]::GetFullPath($expandedPath)
     }
 

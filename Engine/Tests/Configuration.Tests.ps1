@@ -814,6 +814,17 @@ Describe 'Version 2 configuration' {
         $text | Should -Match '"Remove": \["A", "B"\]'
         $text | Should -Match '"Install": \["Short"\]'
     }
+    It 'treats different spellings of one IPv6 address as the same address' {
+        $configuration.Items.HostsFileEntries = @(
+            @{ IPAddress = '::1'; Hostnames = @('printer') }
+            @{ IPAddress = '::0001'; Hostnames = @('printer') }
+        )
+        @(Test-ConfigurationHC $configuration $TestDrive).Count | Should -Be 0
+
+        $configuration.Items.HostsFileEntries[1].IPAddress = '::2'
+        @(Test-ConfigurationHC $configuration $TestDrive) |
+            Should -Match "'printer' is already used for ::1"
+    }
     It 'reports three independent problems together' {
         $configuration.SchemaVersion = 1
         $configuration.Items.Unknown = @{}

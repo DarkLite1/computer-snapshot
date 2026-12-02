@@ -1074,7 +1074,20 @@ function Test-ConfigurationHC {
                         '(removed)'
                     }
                     else {
-                        [string]$entry.IPAddress
+                        $ipAddress = $null
+
+                        # '::1' and '::0001' are the same address
+                        if (
+                            (Test-HostsIPAddressHC $entry.IPAddress) -and
+                            [Net.IPAddress]::TryParse(
+                                $entry.IPAddress, [ref]$ipAddress
+                            )
+                        ) {
+                            $ipAddress.ToString()
+                        }
+                        else {
+                            [string]$entry.IPAddress
+                        }
                     }
 
                     for (

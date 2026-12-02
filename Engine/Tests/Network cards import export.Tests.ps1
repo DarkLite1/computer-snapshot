@@ -1700,6 +1700,20 @@ Describe 'Keeping the old IPv4 settings when a change fails' {
         $fakeCard.Addresses.IPAddress | Should -Be @('10.20.67.2')
         $fakeCard.Gateways | Should -Be @('10.20.67.254')
     }
+    It 'keeps the on-link default route of the card when restoring' {
+        $fakeCard.Gateways = @('0.0.0.0')
+        # The route outlives the failed change, as it can on Windows
+        Mock Remove-NetRoute {}
+
+        $result = . $scriptPath -Action Import -Data $fakeData -RootFolder $TestDrive
+
+        $result.Errors[0] |
+            Should -BeLike '*the previous IPv4 settings were restored'
+        Should -Invoke Remove-NetRoute -Times 0 -Exactly -ParameterFilter {
+            $NextHop -eq '0.0.0.0'
+        }
+        $fakeCard.Gateways | Should -Be @('0.0.0.0')
+    }
     It 'turns DHCP on again when the new static address of a DHCP card fails' {
         $fakeCard.Dhcp = 'Enabled'
         $fakeCard.Addresses = @(

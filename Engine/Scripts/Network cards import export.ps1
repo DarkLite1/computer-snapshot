@@ -462,17 +462,13 @@ function Restore-IPv4StateHC {
                 $fresh.Addresses |
                 ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }
             )
-            $now.Gateways = @(
-                $fresh.Routes | ForEach-Object { [string]$_.NextHop }
-            )
+            $now.Gateways = @(Get-IPv4GatewayHC -State $fresh)
         }
         $now.Addresses = @(
             $current.Addresses |
             ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }
         )
-        $now.Gateways = @(
-            $current.Routes | ForEach-Object { [string]$_.NextHop }
-        )
+        $now.Gateways = @(Get-IPv4GatewayHC -State $current)
         foreach ($address in @($current.Addresses)) {
             if ($oldAddresses -notcontains
                 "$($address.IPAddress)/$($address.PrefixLength)"

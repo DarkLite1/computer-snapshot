@@ -166,6 +166,25 @@ Describe 'Power settings' {
         )
         $result.Messages | Should -BeNullOrEmpty
     }
+    It 'reads the string false as hibernation off and rejects other text' {
+        $importParams.Data = [pscustomobject]@{ HibernateEnabled = 'false' }
+
+        $result = & $scriptPath @importParams
+
+        Should -Invoke Invoke-PowerCfgHC -ParameterFilter {
+            ($Arguments -join ' ') -eq '/hibernate off'
+        } -Times 1 -Exactly
+        $result.Messages | Should -Be @('Turned hibernation off')
+
+        $importParams.Data = [pscustomobject]@{ HibernateEnabled = 'maybe' }
+
+        $result = & $scriptPath @importParams
+
+        $result.Errors | Should -Be @(
+            'Failed to turn hibernation on or off: HibernateEnabled ' +
+            "'maybe' is not true or false"
+        )
+    }
     It 'turns hibernation off' {
         $importParams.Data = [pscustomobject]@{ HibernateEnabled = $false }
 

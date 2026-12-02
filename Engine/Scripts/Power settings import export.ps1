@@ -270,15 +270,26 @@ else {
     #region Hibernation
     if ($null -ne $Data.HibernateEnabled) {
         try {
+            # The schema wants a Boolean, but the string 'false' is not false
+            $wantedState = switch -Regex ([string]$Data.HibernateEnabled) {
+                '^\s*(true|1)\s*$' { $true }
+                '^\s*(false|0)\s*$' { $false }
+                default {
+                    throw (
+                        "HibernateEnabled '$($Data.HibernateEnabled)' is " +
+                        'not true or false'
+                    )
+                }
+            }
             $old = Get-HibernateEnabledHC
-            if ($old -eq $Data.HibernateEnabled) {
+            if ($old -eq $wantedState) {
                 $messages.Add(
                     'Hibernation is already ' +
                     $(if ($old) { 'on' } else { 'off' })
                 )
             }
             else {
-                $state = if ($Data.HibernateEnabled) { 'on' } else { 'off' }
+                $state = if ($wantedState) { 'on' } else { 'off' }
                 Write-Verbose "Hibernation: $state"
                 $null = Invoke-PowerCfgHC -Arguments '/hibernate', $state
                 $messages.Add("Turned hibernation $state")

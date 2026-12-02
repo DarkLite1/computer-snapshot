@@ -293,6 +293,27 @@ Describe 'Hosts file entries' {
         @(Test-ConfigurationHC $document $TestDrive) |
             Should -BeNullOrEmpty
     }
+    It ('writes a name once when it is listed twice, and sees an IPv6 ' +
+        'address written another way as the same address') {
+        Add-Content -LiteralPath $testHostsFile -Value '0:0:0:0:0:0:0:1 v6name'
+        $data = @(
+            [pscustomobject]@{
+                IPAddress = '::1'
+                Hostnames = @('v6name', 'V6NAME', 'newname', 'NewName')
+            }
+        )
+
+        $result = & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+
+        $result.Errors.Count |
+            Should -Be 0 -Because ($result.Errors -join '; ')
+        $result.Messages | Should -Be @(
+            "Host name 'v6name' already points to ::1"
+            "Added host name 'newname' for ::1"
+        )
+        @(Get-Content -LiteralPath $testHostsFile) | Select-Object -Skip 6 |
+            Should -Be @('0:0:0:0:0:0:0:1 v6name', "::1`tnewname")
+    }
     It 'exports every active line, one entry per address' {
         Add-Content -LiteralPath $testHostsFile -Value '10.0.0.5 another'
 
@@ -304,5 +325,18 @@ Describe 'Hosts file entries' {
         $result.Data[0].Hostnames |
             Should -Be @('oldserver', 'belsdaise0001', 'another')
         $result.Data[1].Hostnames | Should -Be @('keep.contoso.com')
+    }
+    It 'exports one entry for an IPv6 address written in two ways' {
+        Add-Content -LiteralPath $testHostsFile -Value @(
+            '::1 one'
+            '0:0:0:0:0:0:0:1 two one'
+        )
+
+        $result = & $scriptPath -Action Export -RootFolder $TestDrive
+
+        $ipv6 = @($result.Data | Where-Object IPAddress -like '*:*')
+        $ipv6.Count | Should -Be 1
+        $ipv6[0].Hostnames | Should -Be @('one', 'two')
+        @($result.Messages -like '*also points to*').Count | Should -Be 0
     }
 }

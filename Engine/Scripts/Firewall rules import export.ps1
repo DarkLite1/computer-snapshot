@@ -131,7 +131,14 @@ Function Export-FirewallRulesHC {
                     $_.Action -like $Action
                 }
             }
-        )
+        ) | Where-Object {
+            # The active store also holds Group Policy rules: exporting them
+            # would turn them into local rules on restore
+            $PolicyStore -ne 'ActiveStore' -or
+            $null -eq $_.PolicyStoreSourceType -or
+            [string]$_.PolicyStoreSourceType -eq 'Local'
+        }
+        $firewallRules = @($firewallRules)
         #endregion
 
         #region Get the filters of all rules at once

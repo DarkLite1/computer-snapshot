@@ -466,6 +466,54 @@ Describe 'Firewall rules export' {
         @($result.Data.Name) | Should -Be @('{A}', '{B}')
         $result.Data[0].Program | Should -Be '%ProgramFiles%\App\app.exe'
     }
+    It 'does not export Group Policy rules as local rules' {
+        Mock Get-NetFirewallRule {
+            foreach ($id in 'Local-1', 'GroupPolicy-2', 'Local-3') {
+                $source = $id -replace '-.*'
+                $ruleParams = @{
+                    ClassName  = 'TestFirewallRule'
+                    Namespace  = 'root/standardcimv2'
+                    ClientOnly = $true
+                    Property   = @{
+                        Name                  = $id
+                        InstanceID            = $id
+                        DisplayName           = "Rule $id"
+                        Direction             = 'Inbound'
+                        Enabled               = 'True'
+                        Action                = 'Allow'
+                        Profile               = 'Any'
+                        PolicyStoreSourceType = $source
+                    }
+                }
+                $rule = New-CimInstance @ruleParams
+                $rule.PSObject.TypeNames.Insert(0, (
+                        'Microsoft.Management.Infrastructure.CimInstance#' +
+                        'root/standardcimv2/MSFT_NetFirewallRule'
+                    ))
+                $rule
+            }
+        }
+        foreach ($type in $filterTypes) {
+            Mock "Get-NetFirewall${type}Filter" {
+                foreach ($id in @('Local-1', 'GroupPolicy-2', 'Local-3')) {
+                    [pscustomobject]@{
+                        InstanceID = $id
+                        Protocol   = 'TCP'
+                    }
+                }
+            }
+        }
+        Mock Get-NetFirewallPortFilter {
+            foreach ($id in @('Local-1', 'GroupPolicy-2', 'Local-3')) {
+                [pscustomobject]@{ InstanceID = $id; Protocol = 'TCP' }
+            }
+        } -ParameterFilter { $All }
+
+        $result = & $scriptPath -Action Export -RootFolder $TestDrive
+
+        $result.Errors | Should -BeNullOrEmpty
+        @($result.Data.Name) | Should -Be @('Local-1', 'Local-3')
+    }
     It 'shows the progress of the rules under the progress of the section' {
         $null = & $scriptPath -Action Export -RootFolder $TestDrive
 

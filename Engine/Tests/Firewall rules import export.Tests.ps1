@@ -425,6 +425,47 @@ Describe 'Firewall rules export' {
         Should -Invoke Get-NetFirewallAddressFilter -Times 0 -Exactly `
             -ParameterFilter { $AssociatedNetFirewallRule }
     }
+    It 'only replaces known folders at the start of a program path' {
+        $programs = @(
+            "${env:ProgramFiles(x86)}\App\a.exe"
+            "\\?\$env:ProgramFiles\App\b.exe"
+            "$env:SystemRoot\System32\c.exe"
+        )
+        Mock Get-NetFirewallApplicationFilter {
+            foreach ($id in @('{A}', '{B}', '{C}')) {
+                [pscustomobject]@{
+                    InstanceID = $id
+                    Program    = $programs[@('{A}', '{B}', '{C}').IndexOf($id)]
+                }
+            }
+        }
+
+        $result = & $scriptPath -Action Export -RootFolder $TestDrive
+
+        @($result.Data.Program) | Should -Be @(
+            '%ProgramFiles(x86)%\App\a.exe'
+            $programs[1]
+        )
+    }
+    It 'exports on Windows without a Program Files (x86) folder' {
+        $x86 = ${env:ProgramFiles(x86)}
+        try {
+            [Environment]::SetEnvironmentVariable(
+                'ProgramFiles(x86)', $null, 'Process'
+            )
+
+            $result = & $scriptPath -Action Export -RootFolder $TestDrive
+        }
+        finally {
+            [Environment]::SetEnvironmentVariable(
+                'ProgramFiles(x86)', $x86, 'Process'
+            )
+        }
+
+        $result.Errors.Count | Should -Be 1
+        @($result.Data.Name) | Should -Be @('{A}', '{B}')
+        $result.Data[0].Program | Should -Be '%ProgramFiles%\App\app.exe'
+    }
     It 'shows the progress of the rules under the progress of the section' {
         $null = & $scriptPath -Action Export -RootFolder $TestDrive
 

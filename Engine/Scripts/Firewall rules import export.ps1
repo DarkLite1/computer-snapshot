@@ -177,12 +177,24 @@ Function Export-FirewallRulesHC {
         #endregion
 
         #region Create firewall rule details for export
-        # Known folders in program paths become environment variables
-        $sysPattern = "$($ENV:SystemRoot.Replace("\","\\"))\\"
-        $x86Folder = ${ENV:ProgramFiles(x86)}.Replace("\", "\\")
-        $x86Folder = $x86Folder.Replace("(", "\(").Replace(")", "\)")
-        $x86Pattern = "$x86Folder\\"
-        $pfPattern = "$($ENV:ProgramFiles.Replace("\","\\"))\\"
+        # Known folders in program paths become environment variables; the
+        # folder must be the start of the path, and is absent on 32-bit
+        # Windows for ProgramFiles(x86)
+        $knownFolders = foreach ($folder in @(
+                @{ Path = $ENV:SystemRoot; Variable = '%SystemRoot%\' }
+                @{
+                    Path     = ${ENV:ProgramFiles(x86)}
+                    Variable = '%ProgramFiles(x86)%\'
+                }
+                @{ Path = $ENV:ProgramFiles; Variable = '%ProgramFiles%\' }
+            )) {
+            if ($folder.Path) {
+                @{
+                    Pattern  = '^' + [regex]::Escape($folder.Path) + '\\'
+                    Variable = $folder.Variable
+                }
+            }
+        }
         $ruleNumber = 0
 
         $firewallRuleSet = ForEach ($rule In $firewallRules) {
@@ -239,9 +251,10 @@ Function Export-FirewallRulesHC {
                 $SecurityFilter = $filters.Security[$id]
 
                 $prog = $ApplicationFilter.Program
-                $prog = $prog -Replace $sysPattern, "%SystemRoot%\"
-                $prog = $prog -Replace $x86Pattern, "%ProgramFiles(x86)%\"
-                $prog = $prog -Replace $pfPattern, "%ProgramFiles%\"
+                foreach ($knownFolder in $knownFolders) {
+                    $replacement = $knownFolder.Pattern, $knownFolder.Variable
+                    $prog = $prog -Replace $replacement
+                }
 
                 [Ordered]@{
                     Name                = $rule.Name

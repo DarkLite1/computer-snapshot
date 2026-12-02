@@ -309,6 +309,27 @@ Describe 'Software import' {
         )
         Should -Invoke Start-Process -Times 0 -Exactly
     }
+    It 'runs an .msi installer through msiexec.exe' {
+        $data = [pscustomobject]@{
+            Install = @(
+                [pscustomobject]@{
+                    ExecutablePath = 'Software\app.msi'
+                    Arguments      = '/qn'
+                }
+            )
+        }
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
+            $FilePath -eq 'msiexec.exe' -and
+            $ArgumentList -like '/i "*\Software\app.msi" /qn'
+        }
+    }
     It 'gives uninstallers and installers TimeoutMinutes, by default 15' {
         $data = [pscustomobject]@{
             Remove  = @(

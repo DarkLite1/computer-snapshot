@@ -794,6 +794,13 @@ else {
                 if ($application.Arguments) {
                     $startParams.ArgumentList = $application.Arguments
                 }
+                # Start-Process without ShellExecute cannot run an .msi file
+                if ([IO.Path]::GetExtension($executablePath) -eq '.msi') {
+                    $startParams.FilePath = 'msiexec.exe'
+                    $startParams.ArgumentList = (
+                        "/i `"$executablePath`" $($application.Arguments)"
+                    ).TrimEnd()
+                }
                 $process = Start-Process @startParams
                 $waitParams = @{
                     Process             = $process

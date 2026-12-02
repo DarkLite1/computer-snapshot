@@ -98,9 +98,17 @@ else {
         $name = [string]$entry.Name
         try {
             # -Name reads [ ] * ? as wildcards, so match the name exactly
-            $service = Get-Service -ErrorAction Ignore |
-                Where-Object { $_.Name -eq $name } |
-                Select-Object -First 1
+            $service = if ([WildcardPattern]::ContainsWildcardCharacters($name)) {
+                Get-Service -ErrorAction Ignore |
+                    Where-Object { $_.Name -eq $name } |
+                    Select-Object -First 1
+            }
+            else {
+                # Only a lookup by name finds driver services on PowerShell 7
+                Get-Service -Name $name -ErrorAction Ignore |
+                    Where-Object { $_.Name -eq $name } |
+                    Select-Object -First 1
+            }
             if (-not $service) {
                 throw 'no service with this name'
             }

@@ -130,6 +130,27 @@ Describe 'Services' {
             $InputObject.Name -eq 'Odd [v2]'
         } -Times 1 -Exactly
     }
+    It 'finds a driver service that only a lookup by name returns' {
+        # PowerShell 7 leaves driver services out of the list of all services
+        Mock Get-Service {
+            [pscustomobject]@{
+                Name        = 'CSC'
+                DisplayName = 'Offline Files Driver'
+                Status      = 'Running'
+            }
+        } -ParameterFilter { $Name -eq 'CSC' }
+        Mock Get-Service {} -ParameterFilter { -not $Name }
+        $importParams.Data = @(
+            [pscustomobject]@{ Name = 'CSC'; StartupType = 'Disabled' }
+        )
+
+        $result = & $scriptPath @importParams
+
+        $result.Errors | Should -BeNullOrEmpty
+        Should -Invoke Set-ServiceStartupTypeHC -ParameterFilter {
+            $Name -eq 'CSC' -and $StartupType -eq 'Disabled'
+        } -Times 1 -Exactly
+    }
     It 'refuses a service listed twice or Disabled and Running' {
         Import-Module (
             "$PSScriptRoot\..\Common\Configuration.psm1"

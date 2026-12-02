@@ -87,7 +87,8 @@ function Get-EmptySectionValueHC {
         The empty value of a section, as the schema allows it: an empty
         object for the sections that are an object, otherwise an empty
         list. An export writes it for a selected section with nothing to
-        export, so the section is there to fill in; a restore skips it.
+        export, or that failed, so the section is there to fill in; a
+        restore skips it.
     #>
     param(
         [Parameter(Mandatory)][string]$Name

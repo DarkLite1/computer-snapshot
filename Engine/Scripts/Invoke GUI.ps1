@@ -3,7 +3,8 @@
 .SYNOPSIS
     Native Windows wizard for single-file computer configurations.
 .PARAMETER RootFolder
-    USB root containing Configurations, Scripts, Software and Files.
+    USB root containing Configurations, Engine, Shared, Answers, Software
+    and Files. Defaults to two folders above this script.
 .PARAMETER NoShow
     Load the command-building functions without displaying a form, for tests.
 #>

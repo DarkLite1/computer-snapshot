@@ -19,7 +19,9 @@
     entries are still applied.
 
     Export writes the computer variables that are not part of Windows, as
-    Set entries. List variables such as Path are not exported: add
+    Set entries. A variable whose name looks like a secret (pass, pwd,
+    secret, token, key or credential) gets a {{password:...}} placeholder
+    as its value. List variables such as Path are not exported: add
     AddToList entries for them.
 .PARAMETER Action
     Export captures data in memory. Import applies Data to Windows.

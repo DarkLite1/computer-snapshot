@@ -1,7 +1,12 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Select and restore a version-2 configuration.
+    Select and restore a version-3 configuration.
+.DESCRIPTION
+    The configuration is checked first; when it has problems, nothing is
+    changed. When Settings.RunElevated is true and the session is not
+    elevated, the restore restarts in a window that asks for administrator
+    rights (UAC).
 .PARAMETER ConfigurationFile
     Optional configuration file. Without it, show the configuration picker.
 .PARAMETER ConfigurationsFolder

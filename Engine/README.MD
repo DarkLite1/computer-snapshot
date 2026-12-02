@@ -17,7 +17,7 @@ The scripts find the USB stick root two folders up from `Engine/Scripts/`; paths
 
 A new section touches these places:
 
-- `Engine/Common/Section.ps1`: the script and its place in the run order in `Get-SnapshotScriptsHC`, the wizard name and description in `Get-SnapshotSectionLabelsHC`, and `Get-EmptySectionValueHC` when the section is an object instead of a list.
+- `Engine/Common/Section.ps1`: the script and its place in the run order in `Get-SnapshotScriptsHC`, the wizard name and description in `Get-SnapshotSectionLabelsHC`, `Get-EmptySectionValueHC` when the section is an object instead of a list, and `Get-ElevatedSectionsHC` when the section must fail without administrator rights.
 - `Engine/Common/Configuration.psm1`: `$script:ArrayItems` when the section is a list, and checks the schema can't express in `Test-ConfigurationHC`.
 - `Engine/Schemas/config.schema.json`: the section under `Items`, in the `anyOf` list of `Items` and in `$defs`; plus `Engine/Schemas/<Section>.schema.json` and its entry in `.vscode/settings.json`.
 - `Shared/Examples/<Section>.json`, a `Shared/Examples/<Section>.md` page when the section needs more explanation than the schema descriptions give, and the section's row in the table of the root [README](../README.MD).
@@ -38,7 +38,7 @@ Each section is handled by one script in `Engine/Scripts/` (for example `User ac
 - On export, `-Data` holds the section's export options from `-ExportOptions`, or `$null`.
 - All three properties are required. `Messages` and `Errors` must be string arrays, also when they are empty (`[string[]]@()`); a result without them is reported as **Failed**.
 - Set `$ErrorActionPreference = 'Stop'` at the top, handle each entry in its own `try`/`catch` and add a line to `$errors` in the `catch`. A failed step then skips the rest of that entry only, and the other entries still run.
-- A section with any `Errors` is reported as **Failed**, and on export its data is not saved.
+- A section with any `Errors` is reported as **Failed**, and on export it is saved as an empty section, so it can be filled in.
 - Don't let commands write stray output: capture it or discard it with `$null =`, because anything extra breaks the "exactly one object" rule.
 - Errors written with `Write-Error` or a `throw` that escape the script are still caught and reported as a safety net, but report expected problems in `Errors`.
 
@@ -80,8 +80,8 @@ Configuration files from a previous version of this tool don't work right away, 
 & '.\Engine\Scripts\Convert configuration.ps1' -OldConfigurationFile 'Configurations\Old PC.json' -RootFolder $PWD.Path
 ```
 
-This converts an old configuration (version 1, the `StartScript` format) to the current format (version 3). The result is written to `Configurations\<name>.json` and the original is kept as `<name>.v1.json`; when the result can't be written, the original is put back under its own name.
+This converts an old configuration (version 1, the `StartScript` format) to the current format (version 3). The result is written to `Configurations\<name>.json` and the original is kept as `<name>.v1.json` next to it; when the result can't be written, the original is put back under its own name. The converter stops, and changes nothing, when `<name>.v1.json` or another `Configurations\<name>.json` already exists.
 
-Run the converter once per configuration file; a file that is already version 3 is left alone. Share permissions that belong to a share that isn't in the old share list can't be applied, and are reported.
+Run the converter once per configuration file; a file that is already version 3 is refused with a message. Version 2 files can't be converted by this script: update them by hand, using the breaking changes in the [version history](VERSION.MD) and the examples in `Configurations\Examples`. Share permissions that belong to a share that isn't in the old share list can't be applied, and are reported.
 
 See [VERSION.MD](VERSION.MD) for what changed in each version, breaking changes first.

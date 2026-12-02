@@ -257,6 +257,32 @@ Describe 'One-time configuration conversion' {
         "$oldFolder\Restore me.v1.json" | Should -Not -Exist
         "$lockedFolder\Restore me.json" | Should -Not -Exist
     }
+    It 'removes the copied assets when a later asset fails' {
+        $legacyRoot = Join-Path $TestDrive 'LegacyCopyFail'
+        $rootC = Join-Path $TestDrive 'RootC'
+        $null = New-Item -ItemType Directory -Force -Path (
+            "$legacyRoot\CopyFilesFolders", "$rootC\Configurations"
+        )
+        'content' | Set-Content "$legacyRoot\CopyFilesFolders\a.txt"
+        ('[{"From":"a.txt","To":"C:\\x"},' +
+            '{"From":"missing.txt","To":"C:\\y"}]') |
+            Set-Content "$legacyRoot\CopyFilesFolders\CopyFilesFolders.json"
+        $oldPath = Join-Path $rootC 'Configurations\Copy fail.json'
+        @{
+            StartScript = @{
+                SnapshotFolder = $legacyRoot
+                Snapshot       = @{ CopyFilesFolders = $true }
+            }
+        } | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $oldPath
+
+        {
+            & $testScript -OldConfigurationFile $oldPath -RootFolder $rootC
+        } | Should -Throw '*Legacy asset*not found*'
+
+        "$rootC\Files\Copy fail\a.txt" | Should -Not -Exist
+        $oldPath | Should -Exist
+        "$legacyRoot\CopyFilesFolders\a.txt" | Should -Exist
+    }
     It 'only converts version 1 files' {
         $path = Join-Path $TestDrive 'Configurations\Other.json'
         '{ "SchemaVersion": 2, "Items": { "UserAccounts": [] } }' |

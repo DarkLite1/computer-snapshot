@@ -255,9 +255,41 @@ function Copy-LegacyAssetHC {
         Recurse     = $true
         ErrorAction = 'Stop'
     }
+    $copiedAssets.Add($destination)
     Copy-Item @params
 
     return Get-RootRelativePathHC $destination
+}
+
+function Remove-CopiedAssetHC {
+    # Undo the copies of a conversion that failed; the old files stay
+    foreach ($path in $copiedAssets) {
+        try {
+            $params = @{
+                LiteralPath = $path
+                Recurse     = $true
+                Force       = $true
+                ErrorAction = 'Stop'
+            }
+            if (Test-Path -LiteralPath $path) {
+                Remove-Item @params
+            }
+        }
+        catch {
+            Write-Warning (
+                "Copied asset '$path' could not be removed: " +
+                $_.Exception.Message
+            )
+        }
+    }
+}
+
+$copiedAssets = New-Object 'System.Collections.Generic.List[string]'
+
+# A failed conversion changes nothing: remove what was copied, then fail
+trap {
+    Remove-CopiedAssetHC
+    break
 }
 
 $RootFolder = [IO.Path]::GetFullPath($RootFolder)
@@ -543,6 +575,8 @@ catch {
     }
     throw $failure
 }
+# The configuration is written: the copies are part of it now
+$copiedAssets.Clear()
 $problems = @(Test-ConfigurationHC $converted $RootFolder)
 
 foreach ($problem in $problems) {

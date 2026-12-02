@@ -349,6 +349,24 @@ Describe 'Copy a file with its placeholders filled in' {
             '*FillPlaceholders only works for a file, not for a folder'
         )
     }
+    It 'does not fill in a placeholder that an answer contains' {
+        $number = '{{number:Seconds to wait}}'
+        [IO.File]::WriteAllText(
+            $template,
+            "$placeholder $number",
+            (New-Object System.Text.UTF8Encoding $false)
+        )
+        $entry.PlaceholderValues[$placeholder] = "x$number"
+        $entry.PlaceholderValues[$number] = '30'
+
+        $result = @(
+            & $scriptPath -Action Import -Data @($entry) -RootFolder $root
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        [IO.File]::ReadAllText($target) | Should -BeExactly "x$number 30"
+    }
     It 'fills in a number placeholder as text' {
         $number = '{{number:Seconds to wait}}'
         [IO.File]::WriteAllText(

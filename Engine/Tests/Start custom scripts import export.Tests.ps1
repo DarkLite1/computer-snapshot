@@ -53,6 +53,11 @@ Write-Output 'never reached'
         @'
 cmd.exe /c exit 3
 '@ | Set-Content -LiteralPath (Join-Path $customRoot 'Files\native.ps1')
+
+        @'
+param($comment)
+Write-Output "comment=$comment"
+'@ | Set-Content -LiteralPath (Join-Path $customRoot 'Files\comment.ps1')
     }
     It 'stops a script that takes longer than its time limit and reports it' {
         $data = @(
@@ -148,6 +153,28 @@ cmd.exe /c exit 3
             'Files\ok.ps1: WARNING: careful'
             "Ran script 'Files\ok.ps1'"
         )
+    }
+    It 'passes an argument named comment, only Comment is a comment' {
+        $data = @(
+            [pscustomobject]@{
+                Path      = 'Files\comment.ps1'
+                Arguments = [pscustomobject]@{ comment = 'x' }
+            }
+            [pscustomobject]@{
+                Path      = 'Files\comment.ps1'
+                Arguments = [pscustomobject]@{ Comment = 'y' }
+            }
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $customRoot
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        $result[0].Messages | Should -Contain 'Files\comment.ps1: comment=x'
+        $result[0].Messages | Should -Contain 'Files\comment.ps1: comment='
+        $result[0].Messages | Should -Not -Contain 'Files\comment.ps1: comment=y'
     }
     It ('lets a script continue after a non-terminating error and reports ' +
         'the error') {

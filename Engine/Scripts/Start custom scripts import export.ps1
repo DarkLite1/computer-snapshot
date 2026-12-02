@@ -152,7 +152,7 @@ function ConvertTo-ArgumentsHC {
     }
 
     foreach ($name in $names) {
-        if ($name -ne 'Comment') {
+        if ($name -cne 'Comment') {
             $result[$name] = $Arguments.$name
         }
     }

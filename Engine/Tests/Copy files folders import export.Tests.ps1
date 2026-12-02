@@ -257,6 +257,21 @@ Describe 'Copy a file with its placeholders filled in' {
             $codePage.GetBytes("# caf$([char]0xE9)`r`n10.20.60.47")
         )
     }
+    It 'keeps a UTF-32 file in UTF-32' {
+        foreach ($bigEndian in $false, $true) {
+            $utf32 = New-Object System.Text.UTF32Encoding $bigEndian, $true
+            [IO.File]::WriteAllText(
+                $template, "# caf$([char]0xE9) $placeholder", $utf32
+            )
+
+            $null = & $scriptPath -Action Import -Data @($entry) `
+                -RootFolder $root
+
+            $expected = $utf32.GetPreamble() +
+                $utf32.GetBytes("# caf$([char]0xE9) 10.20.60.47")
+            [IO.File]::ReadAllBytes($target) | Should -Be $expected
+        }
+    }
     It 'overwrites a hidden copy of a file with filled placeholders' {
         $null = & $scriptPath -Action Import -Data @($entry) -RootFolder $root
         (Get-Item -LiteralPath $target).Attributes = 'Hidden, ReadOnly'

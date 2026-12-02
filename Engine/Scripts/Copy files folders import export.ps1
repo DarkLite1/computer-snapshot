@@ -61,6 +61,21 @@ function Copy-FilledFileHC {
     ) {
         New-Object System.Text.UTF8Encoding $true
     }
+    # Checked before UTF-16, as FF FE 00 00 also starts with the UTF-16 mark
+    elseif (
+        $bytes.Length -ge 4 -and
+        $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE -and
+        $bytes[2] -eq 0 -and $bytes[3] -eq 0
+    ) {
+        New-Object System.Text.UTF32Encoding $false, $true
+    }
+    elseif (
+        $bytes.Length -ge 4 -and
+        $bytes[0] -eq 0 -and $bytes[1] -eq 0 -and
+        $bytes[2] -eq 0xFE -and $bytes[3] -eq 0xFF
+    ) {
+        New-Object System.Text.UTF32Encoding $true, $true
+    }
     elseif (
         $bytes.Length -ge 2 -and
         $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE

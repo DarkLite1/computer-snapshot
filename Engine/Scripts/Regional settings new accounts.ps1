@@ -16,6 +16,11 @@ param(
     )
 )
 
+function Test-RegistryKeyHC {
+    param([Parameter(Mandatory)][string]$Key)
+    Test-Path -LiteralPath "Registry::$Key"
+}
+
 $id = [guid]::NewGuid().ToString('N')
 $tempFolder = Join-Path $env:TEMP "ComputerSnapshot-RegionalSettings-$id"
 $tempKey = "HKEY_USERS\ComputerSnapshot_$id"
@@ -58,11 +63,17 @@ try {
     #endregion
 
     #region Create one import file per target profile
+    # Importing into the hive of a service profile that is not loaded would
+    # create a stray key under HKEY_USERS
     $targets = @(
-        'HKEY_USERS\.DEFAULT',
-        $tempKey,
-        'HKEY_USERS\S-1-5-20',
-        'HKEY_USERS\S-1-5-19'
+        @(
+            'HKEY_USERS\.DEFAULT',
+            $tempKey,
+            'HKEY_USERS\S-1-5-20',
+            'HKEY_USERS\S-1-5-19'
+        ) | Where-Object {
+            $_ -notlike 'HKEY_USERS\S-1-5-*' -or (Test-RegistryKeyHC $_)
+        }
     )
     $importFiles = @(for ($index = 0; $index -lt $targets.Count; $index++) {
             $path = Join-Path $tempFolder "target-$index.reg"

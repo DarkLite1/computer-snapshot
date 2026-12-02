@@ -143,7 +143,12 @@ function Skip-SoftwareInstallHC {
     )
 
     $software = $Items['Software']
-    $install = @($software.Install)
+    $install = if ($null -eq $software -or $null -eq $software.Install) {
+        @()
+    }
+    else {
+        @($software.Install)
+    }
     $wrong = @(
         $Skip | Where-Object { $_ -lt 0 -or $_ -ge $install.Count }
     )
@@ -303,7 +308,7 @@ function Resolve-RootPathHC {
     $expandedPath = [Environment]::ExpandEnvironmentVariables($Path)
 
     if ([IO.Path]::IsPathRooted($expandedPath)) {
-        return $expandedPath
+        return [IO.Path]::GetFullPath($expandedPath)
     }
 
     return [IO.Path]::GetFullPath((Join-Path $RootFolder $expandedPath))
@@ -319,6 +324,7 @@ function Test-HostsIPAddressHC {
 
     if (
         $Value -isnot [string] -or
+        $Value -match '[\[\]]' -or
         -not [Net.IPAddress]::TryParse($Value, [ref]$address)
     ) {
         return $false
@@ -427,7 +433,7 @@ function Test-EmptySectionHC {
         ).Count -eq 0
     }
 
-    if ($Data -is [array]) {
+    if ($Data -is [System.Collections.ICollection]) {
         return $Data.Count -eq 0
     }
 
@@ -613,7 +619,9 @@ function ConvertTo-PortableAccountNameHC {
         every computer, in every Windows language.
     .DESCRIPTION
         - Local and domain accounts (S-1-5-21-...) have a SID that differs
-          per computer or domain, so they keep their name.
+          per computer or domain, so they keep their name. So do service
+          accounts, IIS application pools, virtual and Entra ID accounts
+          (S-1-5-80, 82, 83, 87, 90, 96 and S-1-12-1).
         - Built-in accounts such as Everyone (S-1-1-0) or Administrators
           (S-1-5-32-544) have the same SID everywhere, but a name in the
           Windows language: they get their English name, which a restore
@@ -640,7 +648,10 @@ function ConvertTo-PortableAccountNameHC {
         }
     }
 
-    if ($Sid -like 'S-1-5-21-*' -or $Sid -like 'S-1-5-80-*') {
+    # Per-computer SIDs: domain and local accounts, service accounts, IIS
+    # application pools, virtual accounts, Entra ID and logon sessions
+    $keepNamePattern = '^S-1-(5-(21|5|80|82|83|87|90|96)|12-1)-'
+    if ($Sid -match $keepNamePattern) {
         return $Name
     }
 
@@ -731,8 +742,12 @@ function Expand-PathVariableHC {
 
     $expandedPath = [Environment]::ExpandEnvironmentVariables($Path)
 
-    if ($expandedPath -match '%([^%\\]+)%') {
-        throw "unknown environment variable '%$($Matches[1])%'"
+    # Only a name written in the path counts, not a '%x%' in a variable's value
+    foreach ($match in [regex]::Matches($Path, '%([^%\\]+)%')) {
+        $name = $match.Groups[1].Value
+        if ($null -eq [Environment]::GetEnvironmentVariable($name)) {
+            throw "unknown environment variable '%$name%'"
+        }
     }
 
     $expandedPath

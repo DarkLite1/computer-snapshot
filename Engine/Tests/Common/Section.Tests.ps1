@@ -50,6 +50,9 @@ Describe 'Software installers to skip' {
             Should -Throw '*no Software.Install entry 1*'
         { Skip-SoftwareInstallHC -Items ([ordered]@{}) -Skip 0 } |
             Should -Throw '*no Software.Install entry 0*'
+        $items = [ordered]@{ Software = @{} }
+        { Skip-SoftwareInstallHC -Items $items -Skip 0 } |
+            Should -Throw '*no Software.Install entry 0*'
     }
 }
 
@@ -194,6 +197,23 @@ Describe 'Account names' {
             ConvertTo-PortableAccountNameHC -Name 'NoSuchAccount8f3a' |
                 Should -Be 'NoSuchAccount8f3a'
         }
+        It 'keeps the name of application pool, Entra ID and logon accounts' {
+            $accounts = @{
+                'IIS APPPOOL\Site'         = 'S-1-5-82-1-2-3-4-5'
+                'NT VIRTUAL MACHINE\VM'    = 'S-1-5-83-1-2-3'
+                'Window Manager\DWM-1'     = 'S-1-5-90-0-1'
+                'Font Driver Host\UMFD-0'  = 'S-1-5-96-0-0'
+                'AzureAD\BobSmith'         = 'S-1-12-1-1-2-3-4'
+                'NT AUTHORITY\LogonSessio' = 'S-1-5-5-0-123456'
+            }
+            foreach ($name in $accounts.Keys) {
+                $params = @{
+                    Name = $name
+                    Sid  = $accounts[$name]
+                }
+                ConvertTo-PortableAccountNameHC @params | Should -Be $name
+            }
+        }
         It ('finds the SID of an English name, with or without prefix, ' +
             'and of a SID') {
             Get-WellKnownAccountSidHC -Name 'BUILTIN\Administrators' |
@@ -264,5 +284,55 @@ Describe 'Get-ExportTaskFolderHC' {
 
         Get-ExportTaskFolderHC -Options $options |
             Should -BeExactly @('\HC\', '\Vendor\')
+    }
+}
+
+Describe 'Resolve-RootPathHC' {
+    It 'normalises a rooted path and resolves a relative one in the root' {
+        $drive = [IO.Path]::GetPathRoot($TestDrive)
+        $currentDrive = [IO.Path]::GetPathRoot([Environment]::CurrentDirectory)
+
+        Resolve-RootPathHC -Path "${drive}a\..\b" -RootFolder $TestDrive |
+            Should -Be "${drive}b"
+        Resolve-RootPathHC -Path '\foo\..\bar' -RootFolder $TestDrive |
+            Should -Be "${currentDrive}bar"
+        Resolve-RootPathHC -Path 'a\..\b' -RootFolder $TestDrive |
+            Should -Be (Join-Path $TestDrive 'b')
+    }
+}
+
+Describe 'Expand-PathVariableHC' {
+    BeforeEach {
+        $env:CS_TEST_PERCENT = 'a%b%c'
+    }
+    AfterEach {
+        Remove-Item Env:\CS_TEST_PERCENT -ErrorAction SilentlyContinue
+    }
+    It 'keeps a percent pattern that comes from a variable value' {
+        Expand-PathVariableHC -Path '%CS_TEST_PERCENT%\x' |
+            Should -Be 'a%b%c\x'
+    }
+    It 'throws for a variable in the path that does not exist' {
+        { Expand-PathVariableHC -Path '%CS_TEST_NO_SUCH_VAR%\x' } |
+            Should -Throw "*unknown environment variable*"
+    }
+}
+
+Describe 'Test-EmptySectionHC' {
+    It 'treats an empty list like an empty array' {
+        $list = New-Object 'System.Collections.Generic.List[object]'
+
+        Test-EmptySectionHC $list | Should -BeTrue
+        Test-EmptySectionHC @() | Should -BeTrue
+        $list.Add('x')
+        Test-EmptySectionHC $list | Should -BeFalse
+    }
+}
+
+Describe 'Test-HostsIPAddressHC' {
+    It 'accepts plain addresses and rejects a bracketed IPv6 address' {
+        Test-HostsIPAddressHC '10.0.0.1' | Should -BeTrue
+        Test-HostsIPAddressHC '::1' | Should -BeTrue
+        Test-HostsIPAddressHC '[::1]' | Should -BeFalse
     }
 }

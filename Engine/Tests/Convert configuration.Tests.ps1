@@ -257,6 +257,103 @@ Describe 'One-time configuration conversion' {
         "$oldFolder\Restore me.v1.json" | Should -Not -Exist
         "$lockedFolder\Restore me.json" | Should -Not -Exist
     }
+    It 'removes the copied assets when a later asset fails' {
+        $legacyRoot = Join-Path $TestDrive 'LegacyCopyFail'
+        $rootC = Join-Path $TestDrive 'RootC'
+        $null = New-Item -ItemType Directory -Force -Path (
+            "$legacyRoot\CopyFilesFolders", "$rootC\Configurations"
+        )
+        'content' | Set-Content "$legacyRoot\CopyFilesFolders\a.txt"
+        ('[{"From":"a.txt","To":"C:\\x"},' +
+            '{"From":"missing.txt","To":"C:\\y"}]') |
+            Set-Content "$legacyRoot\CopyFilesFolders\CopyFilesFolders.json"
+        $oldPath = Join-Path $rootC 'Configurations\Copy fail.json'
+        @{
+            StartScript = @{
+                SnapshotFolder = $legacyRoot
+                Snapshot       = @{ CopyFilesFolders = $true }
+            }
+        } | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $oldPath
+
+        {
+            & $testScript -OldConfigurationFile $oldPath -RootFolder $rootC
+        } | Should -Throw '*Legacy asset*not found*'
+
+        "$rootC\Files\Copy fail\a.txt" | Should -Not -Exist
+        $oldPath | Should -Exist
+        "$legacyRoot\CopyFilesFolders\a.txt" | Should -Exist
+    }
+    It 'keeps same-named before and after scripts apart' {
+        $legacyRoot = Join-Path $TestDrive 'LegacyScripts'
+        $rootD = Join-Path $TestDrive 'RootD'
+        $null = New-Item -ItemType Directory -Force -Path (
+            "$legacyRoot\StartCustomScriptsBefore",
+            "$legacyRoot\StartCustomScriptsAfter",
+            "$rootD\Configurations"
+        )
+        'before' | Set-Content "$legacyRoot\StartCustomScriptsBefore\a.ps1"
+        'after' | Set-Content "$legacyRoot\StartCustomScriptsAfter\a.ps1"
+        $oldPath = Join-Path $rootD 'Configurations\Scripts.json'
+        @{
+            StartScript = @{
+                SnapshotFolder = $legacyRoot
+                Snapshot       = @{
+                    StartCustomScriptsBefore = $true
+                    StartCustomScriptsAfter  = $true
+                }
+            }
+        } | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $oldPath
+
+        $result = & $testScript -OldConfigurationFile $oldPath `
+            -RootFolder $rootD 6>$null 3>$null
+
+        $loaded = Read-ConfigurationHC $result.Path $rootD
+        $before = $loaded.Items.StartCustomScriptsBefore[0].Path
+        $after = $loaded.Items.StartCustomScriptsAfter[0].Path
+        $before | Should -Not -Be $after
+        (Get-Content -LiteralPath (Join-Path $rootD $before)).Trim() |
+            Should -Be 'before'
+        (Get-Content -LiteralPath (Join-Path $rootD $after)).Trim() |
+            Should -Be 'after'
+    }
+    It 'fails when the folder of an enabled item is missing' {
+        $legacyRoot = Join-Path $TestDrive 'LegacyMissingFolder'
+        $rootE = Join-Path $TestDrive 'RootE'
+        $null = New-Item -ItemType Directory -Force -Path (
+            $legacyRoot, "$rootE\Configurations"
+        )
+        $oldPath = Join-Path $rootE 'Configurations\Missing.json'
+        @{
+            StartScript = @{
+                SnapshotFolder = $legacyRoot
+                Snapshot       = @{ StartCustomScriptsBefore = $true }
+            }
+        } | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $oldPath
+
+        {
+            & $testScript -OldConfigurationFile $oldPath -RootFolder $rootE
+        } | Should -Throw '*StartCustomScriptsBefore*'
+        $oldPath | Should -Exist
+    }
+    It 'refuses an enabled item that version 1 has no data for' {
+        $rootF = Join-Path $TestDrive 'RootF'
+        $null = New-Item -ItemType Directory -Force -Path (
+            "$rootF\Configurations"
+        )
+        $oldPath = Join-Path $rootF 'Configurations\Unsupported.json'
+        @{
+            StartScript = @{
+                SnapshotFolder = $rootF
+                Snapshot       = @{ Services = $true; PowerSettings = $false }
+            }
+        } | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $oldPath
+
+        {
+            & $testScript -OldConfigurationFile $oldPath -RootFolder $rootF
+        } | Should -Throw "*'Services' cannot be converted*"
+        $oldPath | Should -Exist
+        "$rootF\Configurations\Unsupported.v1.json" | Should -Not -Exist
+    }
     It 'only converts version 1 files' {
         $path = Join-Path $TestDrive 'Configurations\Other.json'
         '{ "SchemaVersion": 2, "Items": { "UserAccounts": [] } }' |

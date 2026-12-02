@@ -12,7 +12,8 @@ catch {
 
     # A zip opened in Explorer runs from a temporary folder such as Temp1_<name>.zip
     $path = $PSScriptRoot
-    $isTemporary = $path -like (Join-Path ([IO.Path]::GetTempPath()) '*') -or
+    $tempPath = [IO.Path]::GetTempPath()
+    $isTemporary = $path.StartsWith($tempPath, 'OrdinalIgnoreCase') -or
         $path -match '\\Temp\d*_[^\\]*\.zip\\' -or
         $path -match '\.zip\\'
     $isBlocked = $false

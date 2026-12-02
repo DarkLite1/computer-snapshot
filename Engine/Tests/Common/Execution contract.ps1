@@ -87,6 +87,27 @@ Describe 'Single-file execution' {
             Should -Throw '*No items exported*'
         $path | Should -Not -Exist
     }
+    It 'reports an empty script in the script map as a validation problem' {
+        $params.Script.UserAccounts = $null
+        $params.Script.CreateFolders = ''
+        $output = @(
+            & {
+                try {
+                    Invoke-ComputerSnapshotHC @params
+                }
+                catch {
+                    "THROWN: $($_.Exception.Message)"
+                }
+            } 2>&1
+        )
+        $output.Where({ $_ -is [System.Management.Automation.ErrorRecord] }) |
+            Should -BeNullOrEmpty
+        @($output -like 'THROWN: *validation failed*').Count | Should -Be 1
+        Should -Invoke Write-Warning @inModule -ParameterFilter {
+            $Message -like "Script for 'UserAccounts' not found*"
+        }
+        Should -Invoke Invoke-ChildScriptHC @inModule -Times 0 -Exactly
+    }
     It 'runs no child scripts if restore validation fails' {
         '{"SchemaVersion":1,"Items":{"Unknown":{}}}' | Set-Content $path
         $params.Action = 'RestoreSnapshot'

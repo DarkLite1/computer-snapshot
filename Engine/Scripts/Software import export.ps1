@@ -76,7 +76,7 @@ function Get-UninstallKeyPathHC {
     }
     $hives = @(
         Get-ChildItem @getHiveParams |
-        Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' }
+        Where-Object { $_.PSChildName -match '^S-1-(5-21|12-1)-[\d-]+$' }
     )
 
     foreach ($hive in $hives) {

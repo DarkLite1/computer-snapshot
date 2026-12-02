@@ -1032,6 +1032,24 @@ Describe 'Installed applications lookup' {
         $applications[0].User | Should -Be 'S-1-5-21-1-2-3-1001'
         Should -Invoke Get-ItemProperty -Times 3 -Exactly
     }
+    It 'also lists the applications of Entra ID users' {
+        $scriptPath = "$PSScriptRoot\..\Scripts\Software import export.ps1"
+        $entraSid = 'S-1-12-1-111-222-333-444'
+        Mock Get-ChildItem {
+            [pscustomobject]@{ PSChildName = $entraSid }
+            [pscustomobject]@{ PSChildName = "${entraSid}_Classes" }
+        } -ParameterFilter { $LiteralPath -eq 'Registry::HKEY_USERS' }
+        Mock Get-ItemProperty { } -ParameterFilter { $Path -like 'HKLM:*' }
+        Mock Get-ItemProperty {
+            [pscustomobject]@{ DisplayName = 'Teams'; UninstallString = 'x' }
+        } -ParameterFilter { $Path -like "Registry::HKEY_USERS\$entraSid\*" }
+
+        . $scriptPath -Action Export -RootFolder $TestDrive | Out-Null
+        $applications = @(Get-InstalledApplicationsHC)
+
+        $applications.Count | Should -Be 1
+        $applications[0].DisplayName | Should -Be 'Teams'
+    }
     It 'handles exactly one 32-bit application next to 64-bit applications' {
         $scriptPath = "$PSScriptRoot\..\Scripts\Software import export.ps1"
         Mock Get-ItemProperty {

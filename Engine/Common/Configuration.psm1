@@ -1247,7 +1247,7 @@ function Format-ConfigurationJsonHC {
         )
     }
 
-    if ($Value -is [array]) {
+    if ($Value -is [System.Collections.IList]) {
         if (-not $Value.Count) {
             return '[]'
         }

@@ -802,6 +802,18 @@ Describe 'Version 2 configuration' {
         $text | Should -Match '"Day": "Monday"'
         $text | Should -Not -Match 'Date\('
     }
+    It 'formats a list collection like an array' {
+        $installs = New-Object 'System.Collections.Generic.List[string]'
+        $installs.Add('Short')
+        $configuration.Items.Software = [ordered]@{
+            Remove  = [System.Collections.ArrayList]@('A', 'B')
+            Install = $installs
+        }
+        Write-ConfigurationHC $configuration $path
+        $text = [IO.File]::ReadAllText($path)
+        $text | Should -Match '"Remove": \["A", "B"\]'
+        $text | Should -Match '"Install": \["Short"\]'
+    }
     It 'reports three independent problems together' {
         $configuration.SchemaVersion = 1
         $configuration.Items.Unknown = @{}

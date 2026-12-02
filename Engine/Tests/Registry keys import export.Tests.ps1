@@ -260,6 +260,24 @@ Describe 'Registry keys import' {
             "'HKEY_USERS\ComputerSnapshot_*'*exit code 1"
         )
     }
+    It 'refuses an empty item in a MultiString value before writing' {
+        $entry = [pscustomobject]@{
+            Path  = 'HKCU:\Software\Test'
+            Name  = 'List'
+            Value = @('a', '', 'b')
+            Type  = 'MultiString'
+        }
+        $data = [pscustomobject]@{
+            RunAsCurrentUser = [pscustomobject]@{ RegistryKeys = @($entry) }
+        }
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors -join '; ' | Should -Match 'item cannot be empty'
+        Should -Invoke New-ItemProperty -Times 0 -Exactly
+    }
     It ('does nothing for a section without RunAsCurrentUser or ' +
         'RunAsOtherUser') {
         $data = [pscustomobject]@{

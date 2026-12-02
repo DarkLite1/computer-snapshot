@@ -141,11 +141,18 @@ function ConvertTo-RegistryDataHC {
             return [string]$Value
         }
         'MultiString' {
-            return , [string[]]@(
+            $items = @(
                 $Value | Where-Object { $null -ne $_ } | ForEach-Object {
                     [string]$_
                 }
             )
+
+            # REG_MULTI_SZ ends at the first empty text
+            if ($items -contains '') {
+                throw 'a MultiString item cannot be empty'
+            }
+
+            return , [string[]]$items
         }
         'Binary' {
             if ($null -eq $Value) {

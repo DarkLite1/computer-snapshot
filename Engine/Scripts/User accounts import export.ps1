@@ -195,6 +195,7 @@ if ($Action -eq 'Export') {
                 }
             }
 
+            $entry.AccountExpires = $user.AccountExpires
             $entry.UserMayChangePassword = $user.UserMayChangePassword
             # Guest (501), DefaultAccount (503) and WDAGUtilityAccount (504)
             $entry.Password = if ([string]$user.SID -match '-50[134]$') {

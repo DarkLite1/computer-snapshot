@@ -214,6 +214,13 @@ else {
     foreach ($timeout in $requestedTimeouts) {
         $wanted = $Data.($timeout.Name)
         try {
+            $names = @($wanted.PSObject.Properties | ForEach-Object { $_.Name })
+            if ($names -notcontains 'AC' -and $names -notcontains 'DC') {
+                throw (
+                    'expected an object with the minutes for AC and/or DC, ' +
+                    "not '$wanted'"
+                )
+            }
             $current = Get-PowerTimeoutHC $timeout
             $changes = 0
             foreach ($source in @('AC', 'DC')) {

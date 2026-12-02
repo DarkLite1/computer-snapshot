@@ -155,6 +155,17 @@ Describe 'Power settings' {
             ($Arguments -join ' ') -eq '/hibernate off'
         }
     }
+    It 'reports a timeout that is not an object with AC or DC' {
+        $importParams.Data = [pscustomobject]@{ MonitorTimeoutMinutes = 10 }
+
+        $result = & $scriptPath @importParams
+
+        $result.Errors | Should -Be @(
+            'Failed to set the turn off display timeout: expected an ' +
+            "object with the minutes for AC and/or DC, not '10'"
+        )
+        $result.Messages | Should -BeNullOrEmpty
+    }
     It 'turns hibernation off' {
         $importParams.Data = [pscustomobject]@{ HibernateEnabled = $false }
 

@@ -758,6 +758,48 @@ Describe 'Software removal by pattern' {
     }
 }
 
+Describe 'Display name matching' {
+    BeforeAll {
+        $scriptFile = "$PSScriptRoot\..\Scripts\Software import export.ps1"
+        . $scriptFile -Action Export -RootFolder $TestDrive | Out-Null
+        $tick = [string][char]96
+    }
+    It 'treats only * as a wildcard, also after a backtick' {
+        Test-DisplayNameHC -Name "a${tick}b" -Pattern "a${tick}*" |
+            Should -BeTrue
+        Test-DisplayNameHC -Name 'a*b' -Pattern "a${tick}*b" |
+            Should -BeFalse
+        Test-DisplayNameHC -Name 'App [x64]?' -Pattern 'App [x64]?' |
+            Should -BeTrue
+        Test-DisplayNameHC -Name 'App x' -Pattern 'App [x]' |
+            Should -BeFalse
+    }
+    It 'does the same in Windows PowerShell 5.1' -Skip:(
+        -not (Get-Command powershell.exe -ErrorAction Ignore)
+    ) {
+        $ast = [Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path -LiteralPath $scriptFile).Path, [ref]$null, [ref]$null
+        )
+        $function = $ast.Find({
+                $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and
+                $args[0].Name -eq 'Test-DisplayNameHC'
+            }, $true).Extent.Text
+        $command = (
+            "$function; " +
+            "`$t = [string][char]96; " +
+            'Test-DisplayNameHC -Name "a${t}b" -Pattern "a${t}*"; ' +
+            'Test-DisplayNameHC -Name "a*b" -Pattern "a${t}*b"'
+        )
+        $encoded = [Convert]::ToBase64String(
+            [Text.Encoding]::Unicode.GetBytes($command)
+        )
+
+        $output = @(powershell.exe -NoProfile -EncodedCommand $encoded)
+
+        $output | Should -Be @('True', 'False')
+    }
+}
+
 Describe 'Waiting for installers and uninstallers' {
     BeforeAll {
         . (

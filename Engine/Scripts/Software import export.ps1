@@ -432,7 +432,8 @@ function Test-DisplayNameHC {
         [Parameter(Mandatory)][string]$Name,
         [Parameter(Mandatory)][string]$Pattern
     )
-    $escaped = [WildcardPattern]::Escape($Pattern).Replace('`*', '*')
+    # Escape() leaves a backtick before * unescaped in Windows PowerShell 5.1
+    $escaped = [regex]::Replace($Pattern, '[`\[\]?]', '`$0')
     $Name -like $escaped
 }
 

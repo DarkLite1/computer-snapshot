@@ -255,6 +255,38 @@ function ConvertTo-RegistryPathHC {
     $trimmed
 }
 
+function Get-RegistryPathProblemHC {
+    <#
+    .SYNOPSIS
+        Why a path is not a usable registry path; nothing when it is.
+    .DESCRIPTION
+        A path without a hive would be taken as a file system path, and '.'
+        or '..' segments let a broad key pass the Test-BroadRegistryKeyHC
+        check, so both are refused.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Path
+    )
+
+    $trimmed = $Path.Trim()
+
+    # A placeholder is checked after it is filled in
+    if ($trimmed -match '\{\{') {
+        return
+    }
+
+    if ($trimmed -notmatch '^(HKLM:|HKCU:|(Registry::)?HKEY_[A-Z_]+)(\\|$)') {
+        return (
+            "'$Path' does not start with a registry hive; use HKLM:\, " +
+            'HKCU:\ or HKEY_LOCAL_MACHINE\, for example HKLM:\SOFTWARE\Vendor'
+        )
+    }
+
+    if (@($trimmed -split '[\\/]') | Where-Object { $_ -in '.', '..' }) {
+        return "'$Path' must not contain '.' or '..' segments"
+    }
+}
+
 function Test-BroadRegistryKeyHC {
     <#
     .SYNOPSIS
@@ -304,6 +336,11 @@ function Get-RegistryEntryProblemHC {
 
     if ([string]::IsNullOrWhiteSpace($Entry.Path)) {
         return 'Path: required'
+    }
+
+    $pathProblem = Get-RegistryPathProblemHC -Path ([string]$Entry.Path)
+    if ($pathProblem) {
+        return "Path: $pathProblem"
     }
 
     $names = @($Entry.PSObject.Properties | ForEach-Object { $_.Name })

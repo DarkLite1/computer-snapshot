@@ -482,4 +482,37 @@ Describe 'Registry keys on the real registry' {
         $result.Errors | ForEach-Object { $_ | Should -BeLike '*refused*' }
         'HKCU:\Software' | Should -Exist
     }
+    It 'refuses dot segments that lead to a hive root or a broad key' {
+        $result = Invoke-EntryHC @(
+            [pscustomobject]@{
+                Action = 'RemoveKey'
+                Path   = 'HKCU:\Software\Microsoft\..'
+            }
+            [pscustomobject]@{
+                Action = 'ClearKey'
+                Path   = 'HKEY_CURRENT_USER\Software\.'
+            }
+        )
+
+        $result.Errors.Count | Should -Be 2
+        $result.Errors | ForEach-Object { $_ | Should -BeLike "*'..'*" }
+        'HKCU:\Software' | Should -Exist
+    }
+    It 'refuses a path without a registry hive instead of using the disk' {
+        $result = Invoke-EntryHC @(
+            [pscustomobject]@{
+                Path  = 'HKCU\Software\ComputerSnapshotTest'
+                Name  = 'Value'
+                Type  = 'String'
+                Value = 'x'
+            }
+            [pscustomobject]@{ Action = 'RemoveKey'; Path = 'Temp\Some\Folder' }
+        )
+
+        $result.Errors.Count | Should -Be 2
+        $result.Errors | ForEach-Object {
+            $_ | Should -BeLike '*does not start with a registry hive*'
+        }
+        Join-Path (Get-Location) 'HKCU' | Should -Not -Exist
+    }
 }

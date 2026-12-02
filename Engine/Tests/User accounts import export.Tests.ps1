@@ -642,7 +642,12 @@ Describe 'User accounts export' {
         $expires['dated'] | Should -Be ([datetime]'2027-01-25T09:51:39')
         $expires['neverset'] | Should -BeTrue
         $expires['service'] | Should -BeNullOrEmpty
-        $expires['unreadable'] | Should -BeNullOrEmpty
+        $byName = @{}
+        foreach ($user in $result[0].Data) { $byName[$user.Name] = $user }
+        $byName['service'].PSObject.Properties.Name |
+        Should -Contain 'PasswordExpires'
+        $byName['unreadable'].PSObject.Properties.Name |
+        Should -Not -Contain 'PasswordExpires'
     }
     It ('writes a password placeholder for each user, except for accounts ' +
         'Windows manages') {

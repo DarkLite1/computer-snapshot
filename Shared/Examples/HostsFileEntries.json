@@ -2,21 +2,26 @@
   {
     "Comment": "Both the short and the full name point to the same server.",
     "IPAddress": "10.20.60.47",
-    "Hostnames": ["belsdaise0001", "belsdaise0001.grouphc.net"]
+    "Hostnames": ["belsdaise0001", "belsdaise0001.contoso.com"]
   },
   {
     "Comment": "An IPv6 address.",
     "IPAddress": "fd00::47",
-    "Hostnames": ["belsdaise0001-v6.grouphc.net"]
+    "Hostnames": ["belsdaise0001-v6.contoso.com"]
   },
   {
     "Comment": "The address is asked for during the restore.",
     "IPAddress": "{{ipv4address:IP address of the print server}}",
-    "Hostnames": ["printserver", "printserver.grouphc.net"]
+    "Hostnames": ["printserver", "printserver.contoso.com"]
+  },
+  {
+    "Comment": "An IPv6 address is asked for with an ipv6address placeholder.",
+    "IPAddress": "{{ipv6address:IPv6 address of the print server}}",
+    "Hostnames": ["printserver-v6.contoso.com"]
   },
   {
     "Comment": "Remove old names from the hosts file, whatever address they point to.",
     "Action": "Remove",
-    "Hostnames": ["oldserver", "oldserver.grouphc.net"]
+    "Hostnames": ["oldserver", "oldserver.contoso.com"]
   }
 ]

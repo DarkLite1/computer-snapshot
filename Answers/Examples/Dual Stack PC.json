@@ -1,0 +1,12 @@
+{
+  "Comment": "Answers for Configurations\\Examples\\Dual Stack PC.json, with documentation addresses (192.0.2.0/24 and 2001:db8::/32); use the addresses of the site. Prefix lengths can be written as a number or as text.",
+  "Answers": {
+    "{{ipv4address:IPv4 address of this PC}}": "192.0.2.20",
+    "{{ipv4prefix:IPv4 prefix length, such as 24}}": 24,
+    "{{ipv4address:IPv4 default gateway}}": "192.0.2.1",
+    "{{ipv6address:IPv6 address of this PC}}": "2001:db8:10::20",
+    "{{ipv6prefix:IPv6 prefix length, such as 64}}": 64,
+    "{{ipv4address:IPv4 address of the print server}}": "192.0.2.50",
+    "{{ipv6address:IPv6 address of the print server}}": "2001:db8:10::50"
+  }
+}

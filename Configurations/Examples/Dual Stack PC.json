@@ -1,0 +1,57 @@
+{
+  "$schema": "../../Engine/Schemas/config.schema.json",
+  "SchemaVersion": 3,
+  "Description": "Dual-stack PC example: a static IPv4 and a static IPv6 address on the wired card, with their own gateways and DNS servers, an automatic IPv6 address on the Wi-Fi card, and the print server in the hosts file under both an IPv4 and an IPv6 address. Asks for the addresses and prefix lengths. Changes this PC.",
+  "Settings": {
+    "RebootComputer": false,
+    "RestartDelaySeconds": 60,
+    "OpenReportInBrowser": true,
+    "RunElevated": true
+  },
+  "Items": {
+    "Comment": "Placeholders are named after their IP family: ipv4address and ipv4prefix for IPv4, ipv6address and ipv6prefix for IPv6.",
+    "NetworkCards": [
+      {
+        "Comment": "The one wired card. IPv4 and IPv6 are configured separately; each family has its own DNS servers and the DNS servers of the other family are never changed. The IPv6 gateway is the link-local address of the router.",
+        "FindBy": { "OnlyCard": "Wired" },
+        "Change": {
+          "NewName": "LAN",
+          "NetworkCategory": "Private",
+          "IPv4Settings": {
+            "IPAddress": "{{ipv4address:IPv4 address of this PC}}",
+            "PrefixLength": "{{ipv4prefix:IPv4 prefix length, such as 24}}",
+            "DefaultGateway": "{{ipv4address:IPv4 default gateway}}",
+            "DNSServers": ["10.75.38.23", "10.75.38.22"]
+          },
+          "IPv6Settings": {
+            "IPAddress": "{{ipv6address:IPv6 address of this PC}}",
+            "PrefixLength": "{{ipv6prefix:IPv6 prefix length, such as 64}}",
+            "DefaultGateway": "fe80::1",
+            "DNSServers": ["2001:db8::53", "2001:db8::54"]
+          }
+        }
+      },
+      {
+        "Comment": "The Wi-Fi card: automatic IPv4 and IPv6 addresses, with fixed IPv6 DNS servers and IPv4 DNS from DHCP.",
+        "FindBy": { "OnlyCard": "WiFi" },
+        "Change": {
+          "NewName": "WIFI",
+          "NetworkCategory": "Public",
+          "IPv4Settings": { "Dhcp": true },
+          "IPv6Settings": { "Dhcp": true, "DNSServers": ["2001:db8::53"] }
+        }
+      }
+    ],
+    "HostsFileEntries": [
+      {
+        "Comment": "One host name can point to one address only, so the IPv6 name differs from the IPv4 name.",
+        "IPAddress": "{{ipv4address:IPv4 address of the print server}}",
+        "Hostnames": ["printserver"]
+      },
+      {
+        "IPAddress": "{{ipv6address:IPv6 address of the print server}}",
+        "Hostnames": ["printserver-v6"]
+      }
+    ]
+  }
+}

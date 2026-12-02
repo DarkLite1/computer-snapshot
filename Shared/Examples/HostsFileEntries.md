@@ -8,14 +8,15 @@ Part of the [Computer Snapshot README](../../README.MD); the format of every set
 
 ```json
 "HostsFileEntries": [
-  { "IPAddress": "10.20.60.47", "Hostnames": ["belsdaise0001", "belsdaise0001.grouphc.net"] },
-  { "IPAddress": "fd00::47", "Hostnames": ["belsdaise0001-v6.grouphc.net"] },
+  { "IPAddress": "10.20.60.47", "Hostnames": ["belsdaise0001", "belsdaise0001.contoso.com"] },
+  { "IPAddress": "fd00::47", "Hostnames": ["belsdaise0001-v6.contoso.com"] },
   { "IPAddress": "{{ipv4address:IP address of the print server}}", "Hostnames": ["printserver"] },
-  { "Action": "Remove", "Hostnames": ["oldserver", "oldserver.grouphc.net"] }
+  { "IPAddress": "{{ipv6address:IPv6 address of the print server}}", "Hostnames": ["printserver-v6.contoso.com"] },
+  { "Action": "Remove", "Hostnames": ["oldserver", "oldserver.contoso.com"] }
 ]
 ```
 
-- Each host name is made to point to its `IPAddress` (IPv4 or IPv6). A name that already does is left alone; a name that points to another address is moved, and the report says from which address; a missing name is added on a new line.
+- Each host name is made to point to its `IPAddress` (IPv4 or IPv6). The address can be asked for during the restore with `{{ipv4address:...}}` or `{{ipv6address:...}}`. A name that already does is left alone; a name that points to another address is moved, and the report says from which address; a missing name is added on a new line.
 - `"Action": "Remove"` removes the host names, whatever address they point to. It has no `IPAddress`.
 - Comments, empty lines and all other entries in the hosts file are kept as they are. A line whose names were all moved or removed is dropped.
 - The file is only written when something changed, in its own encoding, and a read-only file stays read-only. The previous version is kept as `hosts.bak`, and the DNS cache is cleared so the change works straight away; when that fails, the report says so and the change is still made.

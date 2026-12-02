@@ -35,7 +35,7 @@ Describe 'Hosts file entries' {
         $data = @(
             [pscustomobject]@{
                 IPAddress = '10.20.60.47'
-                Hostnames = @('belsdaise0001', 'belsdaise0001.grouphc.net')
+                Hostnames = @('belsdaise0001', 'belsdaise0001.contoso.com')
             }
             [pscustomobject]@{
                 IPAddress = 'fd00::47'
@@ -55,7 +55,7 @@ Describe 'Hosts file entries' {
         $result.Messages | Should -Be @(
             ("Host name 'belsdaise0001' pointed to 10.0.0.5; it now points " +
                 'to 10.20.60.47')
-            "Added host name 'belsdaise0001.grouphc.net' for 10.20.60.47"
+            "Added host name 'belsdaise0001.contoso.com' for 10.20.60.47"
             "Added host name 'belsdaise0001-v6' for fd00::47"
         )
         @(Get-Content -LiteralPath $testHostsFile) | Should -Be @(
@@ -65,7 +65,7 @@ Describe 'Hosts file entries' {
             ''
             "10.0.0.5`toldserver # moved later"
             '10.0.0.9 keep.contoso.com'
-            "10.20.60.47`tbelsdaise0001 belsdaise0001.grouphc.net"
+            "10.20.60.47`tbelsdaise0001 belsdaise0001.contoso.com"
             "fd00::47`tbelsdaise0001-v6"
         )
         "$testHostsFile.bak" | Should -Exist

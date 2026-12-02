@@ -697,7 +697,8 @@ Describe 'Answer template generation' {
         $repository = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
         $examplesFolder = Join-Path $repository 'Answers\Examples'
         $examples = @(
-            Get-ChildItem -LiteralPath $examplesFolder -Recurse -File
+            Get-ChildItem -LiteralPath $examplesFolder -Recurse -File |
+            Where-Object Name -eq 'Prompted Setup.json'
         )
         $configurationFile = Join-Path $repository (
             'Configurations\Examples\Prompted Setup.json'
@@ -705,8 +706,6 @@ Describe 'Answer template generation' {
         $configuration = Read-ConfigurationHC $configurationFile $repository
         $fields = @(Get-RestoreInputFieldsHC -Data $configuration.Items)
 
-        @($examples.Name | Sort-Object -Unique) |
-            Should -Be @('Prompted Setup.json')
         $examples.Count | Should -Be 3
         foreach ($example in $examples) {
             $document = Get-Content -LiteralPath $example.FullName -Raw |
@@ -719,5 +718,41 @@ Describe 'Answer template generation' {
                 $document.Answers.($field.Placeholder) | Should -BeNullOrEmpty
             }
         }
+    }
+    It ('ships an IPv4 and IPv6 answer example that fills in every ' +
+        'placeholder of the dual-stack configuration, which is then valid') {
+        $repository = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+        $configurationFile = Join-Path $repository (
+            'Configurations\Examples\Dual Stack PC.json'
+        )
+        $answerFile = Join-Path $repository (
+            'Answers\Examples\Dual Stack PC.json'
+        )
+        $configuration = Read-ConfigurationHC $configurationFile $repository
+        $fields = @(Get-RestoreInputFieldsHC -Data $configuration.Items)
+        $document = Get-Content -LiteralPath $answerFile -Raw |
+            ConvertFrom-Json
+
+        @($fields.Kind | Sort-Object -Unique) | Should -Be @(
+            'ipv4address', 'ipv4prefix', 'ipv6address', 'ipv6prefix'
+        )
+        @($document.Answers.PSObject.Properties.Name | Sort-Object) |
+            Should -Be @($fields.Placeholder | Sort-Object -Unique)
+
+        $resolveParams = @{
+            Items      = $configuration.Items
+            Answers    = (Read-RestoreAnswerFileHC $answerFile)
+            Unattended = $true
+            ReadValues = { throw 'Unexpected prompt' }
+        }
+        $null = Resolve-RestoreInputHC @resolveParams
+
+        $wired = $configuration.Items.NetworkCards[0].Change
+        $wired.IPv4Settings.PrefixLength | Should -Be 24
+        $wired.IPv6Settings.IPAddress | Should -Be '2001:db8:10::20'
+        $wired.IPv6Settings.PrefixLength | Should -Be 64
+        $wired.IPv6Settings.PrefixLength | Should -BeOfType ([int])
+        @(Test-ConfigurationHC $configuration $repository) |
+            Should -BeNullOrEmpty
     }
 }

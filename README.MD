@@ -239,7 +239,7 @@ Restoring the same configuration on many computers? Save the answers in an **ans
 - Each key is the **placeholder only**, copied exactly from the configuration. For `"Kiosk account of {{input:Site name}}"` the key is `"{{input:Site name}}"`.
 - `null` means "ask me during the restore". Leave passwords `null`, so they never sit on the USB stick. A key that no section uses is ignored. A `{{ipv4prefix:...}}`, `{{ipv6prefix:...}}` or `{{number:...}}` answer can be a string (`"24"`) or a number (`24`).
 - To create one, open the **Answer file** step in the wizard, type a name and click **Create**. Or run `New answer file.ps1` (see below). Both list every placeholder for you, also those inside copied files. The files that `FillPlaceholders` fills must exist then.
-- Make one answer file per site or per computer, for example `Answers\Kiosk\Gent\Prompted Setup.json` ([examples](Answers/Examples)).
+- Make one answer file per site or per computer, for example `Answers\Kiosk\Gent\Prompted Setup.json` ([examples](Answers/Examples)). `Answers\Examples\Dual Stack PC.json` shows the answers for the IPv4 and IPv6 placeholders of `Configurations\Examples\Dual Stack PC.json`.
 - **Unattended** (in the wizard or on the command line) asks nothing. Every answer must then be filled in, otherwise the restore stops before changing anything.
 
 > ⚠️ A filled-in password is stored in plain text. Protect the file. Git ignores the `Answers` folder, except `Answers\Examples`.

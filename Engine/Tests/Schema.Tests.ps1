@@ -911,7 +911,7 @@ Describe 'Schema contract' {
         }
 
         & $test @(
-            @{ IPAddress = '10.20.60.47'; Hostnames = @('a', 'a.grouphc.net') }
+            @{ IPAddress = '10.20.60.47'; Hostnames = @('a', 'a.contoso.com') }
             @{ IPAddress = 'fd00::47'; Hostnames = @('b') }
         ) | Should -BeNullOrEmpty
         & $test @(

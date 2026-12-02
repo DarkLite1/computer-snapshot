@@ -1483,6 +1483,27 @@ Describe 'DNS registration, NetBIOS and IPv6' {
             "Network card 'LAN' is already correct"
         )
     }
+    It 'matches the description literally when reading and changing IPv6' {
+        Mock Get-NetAdapter {
+            [pscustomobject]@{
+                Name                 = 'LAN'
+                InterfaceDescription = '[v]mxnet3 Ethernet *?'
+                InterfaceIndex       = 7
+            }
+        }
+        $expected = '`[v`]mxnet3 Ethernet `*`?'
+
+        $null = . $scriptPath -Action Export -RootFolder $TestDrive
+        $result = . $scriptPath @importParams
+
+        $result.Errors.Count | Should -Be 0 -Because ($result.Errors -join '; ')
+        Should -Invoke Get-NetAdapterBinding -Times 2 -Exactly -ParameterFilter {
+            $InterfaceDescription -eq $expected
+        }
+        Should -Invoke Disable-NetAdapterBinding -Times 1 -Exactly -ParameterFilter {
+            $InterfaceDescription -eq $expected
+        }
+    }
     It 'exports DNS registration, NetBIOS and IPv6' {
         Mock Get-NetBiosSettingHC { 'Disabled' }
         Mock Get-NetAdapterBinding { [pscustomobject]@{ Enabled = $false } }

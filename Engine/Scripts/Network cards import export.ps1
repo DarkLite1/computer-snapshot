@@ -918,8 +918,11 @@ if ($Action -eq 'Export') {
             }
         }
         $change.NetBios = Get-NetBiosSettingHC -Adapter $adapter
+        # The parameter is a wildcard pattern: [ ] * ? must match literally
         $bindingParams = @{
-            InterfaceDescription = $adapter.InterfaceDescription
+            InterfaceDescription = (
+                [WildcardPattern]::Escape($adapter.InterfaceDescription)
+            )
             ComponentID          = 'ms_tcpip6'
             ErrorAction          = 'SilentlyContinue'
         }
@@ -1139,7 +1142,9 @@ else {
             #region Enable or disable IPv6
             if ($null -ne $change.IPv6Enabled) {
                 $bindingParams = @{
-                    InterfaceDescription = $adapter.InterfaceDescription
+                    InterfaceDescription = (
+                        [WildcardPattern]::Escape($adapter.InterfaceDescription)
+                    )
                     ComponentID          = 'ms_tcpip6'
                 }
                 $binding = Get-NetAdapterBinding @bindingParams

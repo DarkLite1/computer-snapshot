@@ -711,6 +711,17 @@ Describe 'Version 2 configuration' {
         @(Test-ConfigurationHC $configuration $TestDrive).Count |
             Should -Be 0
     }
+    It 'reports an XmlFile path with illegal characters instead of throwing' {
+        $task = [ordered]@{
+            TaskName = 'Example'
+            TaskPath = '\HC\'
+            Enabled  = $true
+            XmlFile  = 'a|b.xml'
+        }
+        $configuration.Items = [ordered]@{ ScheduledTasks = @($task) }
+        @(Test-ConfigurationHC $configuration $TestDrive) |
+            Should -Match 'ScheduledTasks\[0\]\.XmlFile'
+    }
     It 'reports a missing reference' {
         $configuration.Items.UserAccounts = 'missing.json'
         @(Test-ConfigurationHC $configuration $TestDrive) |

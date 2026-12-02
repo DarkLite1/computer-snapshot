@@ -873,8 +873,13 @@ function Test-ConfigurationHC {
                         $xmlPath = $null
 
                         if ($data[$index].XmlFile -is [string]) {
-                            $xmlPath = Resolve-RootPathHC `
-                                $data[$index].XmlFile $RootFolder
+                            try {
+                                $xmlPath = Resolve-RootPathHC `
+                                    $data[$index].XmlFile $RootFolder
+                            }
+                            catch {
+                                # The asset check below reports the path
+                            }
                         }
 
                         if (

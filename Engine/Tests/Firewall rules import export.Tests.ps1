@@ -50,9 +50,11 @@ Describe 'Firewall rules import errors' {
     }
     It 'creates the bundled example rule, which leaves most settings empty' {
         $data = @(
-            Get-Content -Raw -LiteralPath (
-                "$PSScriptRoot\..\..\Shared\Examples\FirewallRules.json"
-            ) | ConvertFrom-Json
+            @(
+                Get-Content -Raw -LiteralPath (
+                    "$PSScriptRoot\..\..\Shared\Examples\FirewallRules.json"
+                ) | ConvertFrom-Json
+            )[0]
         )
 
         $result = @(
@@ -67,6 +69,22 @@ Describe 'Firewall rules import errors' {
             -not $PesterBoundParameters.ContainsKey('EdgeTraversalPolicy') -and
             -not $PesterBoundParameters.ContainsKey('InterfaceType')
         }
+    }
+    It 'creates every bundled example rule without errors' {
+        $data = @(
+            Get-Content -Raw -LiteralPath (
+                "$PSScriptRoot\..\..\Shared\Examples\FirewallRules.json"
+            ) | ConvertFrom-Json
+        )
+
+        $result = @(
+            & $scriptPath -Action Import -Data $data -RootFolder $TestDrive
+        )
+
+        $result[0].Errors.Count |
+            Should -Be 0 -Because ($result[0].Errors -join '; ')
+        $result[0].Messages.Count | Should -Be $data.Count
+        Should -Invoke New-NetFirewallRule -Times $data.Count -Exactly
     }
     It 'creates a rule enabled unless the configuration disables it' {
         $data = @(

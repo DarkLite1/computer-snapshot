@@ -270,6 +270,44 @@ Describe 'Configuration launcher' {
         Should -Invoke Read-Host -Times 0 -Exactly
         Should -Invoke Invoke-ScriptHC -Times 1 -Exactly
     }
+    It 'waits for the elevated restore and passes on its exit code' {
+        $document.Settings.RunElevated = $true
+        $document | ConvertTo-Json -Depth 20 |
+            Set-Content -LiteralPath $testConfigurationFile -Encoding UTF8
+        Mock Start-Process { [pscustomobject]@{ ExitCode = 1 } }
+        $global:LASTEXITCODE = 0
+
+        $testParams = @{
+            ConfigurationFile = $testConfigurationFile
+            StartScript       = $testStartScript
+            SkipConfirmation  = $true
+        }
+        $null = . $testScript @testParams
+
+        Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
+            $Wait -and $PassThru
+        }
+        $global:LASTEXITCODE | Should -Be 1
+    }
+    It 'keeps an error of the elevated restore on screen until it is read' {
+        $document.Settings.RunElevated = $true
+        $document | ConvertTo-Json -Depth 20 |
+            Set-Content -LiteralPath $testConfigurationFile -Encoding UTF8
+
+        $testParams = @{
+            ConfigurationFile = $testConfigurationFile
+            StartScript       = $testStartScript
+            SkipConfirmation  = $true
+        }
+        . $testScript @testParams
+
+        Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
+            $command = [Text.Encoding]::Unicode.GetString(
+                [Convert]::FromBase64String($ArgumentList[-1])
+            )
+            $command -match '^try \{ .+ \} catch \{ .*Read-Host.*exit 1 \}; exit \$LASTEXITCODE$'
+        }
+    }
     It 'relaunches elevated with -SkipConfirmation' {
         $document.Settings.RunElevated = $true
         $document | ConvertTo-Json -Depth 20 |
@@ -362,7 +400,10 @@ Describe 'Configuration launcher' {
         $errors.Count | Should -Be 0 -Because (
             "$($errors.Message -join '; ') in: $($launched[0])"
         )
-        $elements = $ast.EndBlock.Statements[0].PipelineElements[0].CommandElements
+        $elements = $ast.Find({
+                $args[0] -is [Management.Automation.Language.CommandAst] -and
+                $args[0].CommandElements.ParameterName -contains 'ConfigurationFile'
+            }, $true).CommandElements
         $index = 0..($elements.Count - 2) | Where-Object {
             $elements[$_] -is [Management.Automation.Language.CommandParameterAst] -and
             $elements[$_].ParameterName -eq 'ConfigurationFile'

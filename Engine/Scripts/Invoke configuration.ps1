@@ -176,18 +176,30 @@ if (
     if ($SkipSoftwareInstall.Count) {
         $command += " -SkipSoftwareInstall @($($SkipSoftwareInstall -join ','))"
     }
+    # An error in the elevated window would vanish with the window
+    $command = (
+        'try {{ {0} }} catch {{ ' +
+        'Write-Host $_.Exception.Message -ForegroundColor Red; ' +
+        "Read-Host 'The restore could not start. Press Enter to close'; " +
+        'exit 1 }}; exit $LASTEXITCODE'
+    ) -f $command
     $encodedCommand = [Convert]::ToBase64String(
         [Text.Encoding]::Unicode.GetBytes($command)
     )
     $params = @{
         FilePath     = 'powershell.exe'
         Verb         = 'RunAs'
+        PassThru     = $true
+        Wait         = $true
         ArgumentList = @(
             '-NoProfile', '-ExecutionPolicy', 'Bypass',
             '-EncodedCommand', $encodedCommand
         )
     }
-    Start-Process @params
+    $process = Start-Process @params
+    if ($process -and $process.ExitCode) {
+        Set-ExitCodeHC $process.ExitCode
+    }
     return
 }
 #endregion
